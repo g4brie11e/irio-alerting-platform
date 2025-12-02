@@ -16,3 +16,7 @@ A **blackbox** alerting system for monitoring HTTP services, hosted in the cloud
 > ![compute options in Google Cloud](https://miro.medium.com/v2/resize:fit:4800/format:webp/1*jbV7khneMZ579GpQmiFwwg.png)
 
 - Programming language & libraries: depends on the chosen compute option
+
+## Testing
+
+[System under test docs](./sut.md)
