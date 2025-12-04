@@ -8,6 +8,8 @@
 
 All images should be placed in the `img/*` subdirectory of their respective directory.
 
+As the project progresses, some decisions and ideas are no longer relevant in the design doc. To preserve the iterative process of the project, they should be migrated to the `archive/*` directory.
+
 ## Commits
 - Commit messages should contain **concise** information about commited changes (no need to overdo it, though).
 - Branches should be created for **separate** systems/groups of features.
