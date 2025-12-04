@@ -25,7 +25,7 @@ A condition may refer to offending status code ranges or offending latency range
 
 ## Configuration
 What follows is an idea for the configuration file for one monitored endpoint of one client.
-```
+```yaml
 service:
   id
   http_address
