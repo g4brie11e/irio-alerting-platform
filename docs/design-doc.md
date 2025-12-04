@@ -16,6 +16,15 @@ A **blackbox** alerting system for monitoring HTTP services, hosted in the cloud
 > ![compute options in Google Cloud](https://miro.medium.com/v2/resize:fit:4800/format:webp/1*jbV7khneMZ579GpQmiFwwg.png)
 
 - Programming language & libraries: depends on the chosen compute option
+- Distributed database solution: depends on the chosen compute option
+> To consider:
+>
+> - etcd for alerting logic (comes with kubernetes, offers consensus protocol, key-value store should be enough for our purposes)
+> - OpenTSDB for monitoring data (open source, time-series distributed database; **note**: it *may not* work well with the chosen compute - in that case this choice should be reconsidered)
+
+## Features and configuration
+
+[Client configuration docs](./client_configuration.md)
 
 ## Testing
 
