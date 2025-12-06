@@ -48,18 +48,19 @@ I could not find a compute service that supports Rust natively. To use Rust, we 
 - dispatches probe jobs to workers
 
 ### Probe Worker 
-- makes HTTP GET requests  
+- sends HTTP requests to health endpoints  
 - captures availability + latency histogram  
 - logs results  
 - publishes `PROBE_RESULT`
 
 ### Alert Evaluator
-- consumes probe results  
-- detects outages or latency anomalies  
+- consumes probe results ([consuming in pub/sub model](https://docs.cloud.google.com/pubsub/docs/exactly-once-delivery))
+- puts the results to the db
+- detects outages or latency anomalies from latest data  
 - emits `ALERT_TRIGGERED`
 
 ### Notification Service
-- receives `ALERT_TRIGGERED` events  
+- consumes `ALERT_TRIGGERED` events  
 - sends primary admin email  
 - waits for acknowledgement  
 - escalates to secondary on timeout  
@@ -96,5 +97,16 @@ Open source idea :
 | Notification Send  | Apprise                     | Connecteur universel. Envoie vers Slack, Discord, SMS, Email sans coder chaque API.                 |
 
 
+## Feedback & ideas
 
+General:
+- Cloud Run seems like a good choice for the project (it allows [autoscaling](https://docs.cloud.google.com/run/docs/about-instance-autoscaling) and integrates with [*some storage?*](https://docs.cloud.google.com/python/docs/reference/storage/latest) - so maybe kubernetes isn't necessary afterall)
+- the pub/sub model seems really cool - it'll solve many synchronisation issues which I'd previously thought would require a database
+- in terms of programming languages - please don't choose Go xd (we have no experience in it which will make working with it painful); I'm good with Python for example
 
+Open source ideas:
+- go-resty seems overcomplicated for our purpose (we really don't need to check anything beyond HTTP latency/codes).
+- TimescaleDB looks interesting but will require setting up (no idea how difficult that is **NOR whether it'd be possible to integrate it with an app deployed with Google Cloud Run**)
+- Asynq looks like it solves many of our problems BUT isn't Redis like a paid service? How are we supposed to use it?
+- integration with something like GoAlert is imo out of scope of this project (can it even be deployed in a distributed manner?)
+- as discussed in the last meeting, we won't *actually* implement sending of notifications, so Apprise is **cool for the design doc**, but let's stay clear of it in the actual implementation for simplicity
