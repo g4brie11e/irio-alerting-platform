@@ -12,6 +12,8 @@ A **blackbox** alerting system for monitoring HTTP services, hosted in the cloud
 - Scalability: solution scalable within **one cluster**
 
 ## Technologies (to consider)
+[related docs](./compute-services.md)
+
 - Cloud compute: GKE | Cloud Run | App Engine | others
 > ![compute options in Google Cloud](https://miro.medium.com/v2/resize:fit:4800/format:webp/1*jbV7khneMZ579GpQmiFwwg.png)
 
@@ -24,7 +26,7 @@ A **blackbox** alerting system for monitoring HTTP services, hosted in the cloud
 
 ## Features and configuration
 
-[Client configuration docs](./client_configuration.md)
+[Client configuration docs](./client-configuration.md)
 
 ## Testing
 
