@@ -19,3 +19,9 @@ Therefore, I suggest we take a step back and reconsider our compute option. In p
 - the integration with other Google Cloud services is, from what I gather, almost equally trivial,
 - we will have some more configuration files to write, but we'd need to do something similar for testing Cloud Run locally anyways,
 - running (and testing) it locally won't require significant additional effort.
+
+### Answer : 
+Yes, but GKE is significantly more complex to install, configure, and maintain.
+For Cloud Run, we can test everything locally simply by using Docker (or Docker Compose), which already gives us an environment almost identical to what runs online.
+We can’t emulate Cloud Run’s autoscaling behavior locally, but that isn’t required for the project — and even Caglar confirmed that scaling is not a priority at this stage.
+So I think we should decide together, but from a complexity and productivity standpoint, Cloud Run + local Docker testing is still the simpler and more realistic option.
