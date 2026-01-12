@@ -1,4 +1,46 @@
-# Alerting platform
+# Alerting Platform
+
+A distributed alerting platform that monitors health endpoints across services and sends alerts when incidents occur.
+
+## Quick Start
+
+### Prerequisites
+- PostgreSQL with an `alerting_platform` database
+- Google Cloud Pub/Sub Emulator (already installed and running)
+- Python 3.8+
+- Node.js 16+ and npm
+
+### Setup
+
+1. **Set up the database:**
+   ```bash
+   cd backend
+   python3 init_db.py
+   ```
+
+2. **Install Python dependencies:**
+   ```bash
+   cd backend
+   pip install -r requirements.txt
+   ```
+
+3. **Start the Flask backend:**
+   ```bash
+   cd backend
+   export PUBSUB_EMULATOR_HOST=localhost:8085
+   python3 app.py
+   ```
+   The backend will run on `http://localhost:5000`
+
+4. **Install frontend dependencies and start React app:**
+   ```bash
+   cd frontend
+   npm install
+   npm start
+   ```
+   The frontend will run on `http://localhost:3000`
+
+5. **Open your browser** to `http://localhost:3000` and start registering users!
 
 ## User perspective
 The users of the product register to the alerting platform by specifying the following configuration:
@@ -50,7 +92,7 @@ The monitoring system is to be deployed to Google Cloud via CloudRun.
 
 The web UI is hosted by the distributed system (requests are served by dedicated instances).
 - any technology can be used for this part of the project.
-    > TODO: put here the chosen tech stack for the web UI
+    > **Tech Stack for Web UI**: Python with Flask backend, React frontend, PostgreSQL for data persistence, Tailwind CSS for styling.
 
 ## Implementation
 
