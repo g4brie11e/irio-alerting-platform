@@ -4,7 +4,6 @@ Guide for setting up all parts of the solution locally for testing.
 ## List of contents
 1. Python in docker.
 2. Pub/Sub emulator.
-3. Postgres + TimescaleDB.
 
 ## 1. Python in docker
 We assume you have docker installed on your system.
