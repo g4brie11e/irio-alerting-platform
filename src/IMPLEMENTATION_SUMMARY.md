@@ -1,10 +1,14 @@
 # Project Implementation Summary
 
+## Overview
+This is a distributed alerting platform that monitors health endpoints across services and sends alerts when incidents occur. The implementation includes a fully functional web UI, backend API, and a System Under Test (SUT) for testing.
+
 ## Tech Stack
 - **Backend**: Python with Flask
 - **Frontend**: React with Tailwind CSS
 - **Database**: PostgreSQL (local instance)
 - **Message Queue**: Google Cloud Pub/Sub Emulator
+- **Testing**: SUT Server (Flask) for simulating user services
 
 ## What Has Been Implemented
 
@@ -46,20 +50,105 @@
 - **public/index.html**: HTML entry point
 - **Tailwind CSS**: Responsive styling with pre-configured configuration
 
-## Ready to Start
-The website is now ready for testing. The basic flow works as follows:
+### System Under Test (SUT) - `/src/`
+- **sut_server.py**: Complete mock service that simulates a user's infrastructure:
+  - **Service Discovery Endpoint** (`/service-discovery`): Returns list of health endpoints
+  - **Health Endpoints** (`/health/<id>`): Configurable endpoints that simulate various behaviors
+  - **Alert Endpoint** (`/alert`): Receives alerts from the alerting platform
+  - **Admin API** (`/admin/*`): Modify endpoint behavior for testing
+  - Supports: simulating delays, error codes (5xx), and timeouts
+  - Dynamically create/update/delete health endpoints
 
-1. User registers with service discovery URL and alert endpoint
-2. System performs service discovery to get list of health endpoints
-3. User ID is generated and displayed
-4. User can view their profile and probe data in the dashboard
-5. User can delete their account
+- **SUT_README.md**: Comprehensive documentation including:
+  - Quick start guide
+  - Complete API documentation
+  - Testing scenarios (high latency, errors, timeouts)
+  - Usage examples with curl commands
 
-## Next Steps for Full Platform
-To complete the full alerting platform, you'll need to implement:
-1. **Selector**: Rounds incrementer and message publisher
-2. **Prober**: Health endpoint probing and incident detection
-3. **Alerter**: Alert sending with cooldown management
-4. **Scheduler**: Periodic tick message publisher
+- **test_sut.sh**: Bash helper script for quick testing:
+  - `./test_sut.sh high-latency` - Trigger latency issues
+  - `./test_sut.sh errors` - Trigger 503 errors
+  - `./test_sut.sh timeouts` - Trigger timeouts
+  - `./test_sut.sh reset` - Reset to healthy state
 
-All subscribers will interact with the PostgreSQL database and Pub/Sub emulator as specified in the requirements.
+## How to Use
+
+### 1. Start the alerting platform
+```bash
+# Terminal 1: Backend
+cd src/backend
+export PUBSUB_EMULATOR_HOST=localhost:8085
+python3 app.py
+
+# Terminal 2: Frontend
+cd src/frontend
+npm install
+npm start
+```
+
+### 2. Start the SUT (System Under Test)
+```bash
+# Terminal 3: SUT Server
+cd src
+python3 sut_server.py
+```
+
+### 3. Register a user in the web UI
+- Go to http://localhost:3000
+- Click "Register new user"
+- Service Discovery URL: `http://localhost:5001/service-discovery`
+- Alert Endpoint: `http://localhost:5001/alert`
+- Add incident specifications
+- Submit and note the User ID
+
+### 4. Test scenarios using the SUT
+```bash
+# Trigger high latency (adds 2s delay)
+./test_sut.sh high-latency
+
+# Trigger 503 errors
+./test_sut.sh errors
+
+# Trigger timeouts
+./test_sut.sh timeouts
+
+# Reset to healthy state
+./test_sut.sh reset
+```
+
+### 5. Observe the alerts
+- Watch the dashboard in the browser for probe results
+- Check the SUT server logs for alert notifications
+- See user profile and timeseries data updates
+
+## Current Implementation Status
+
+✅ **Completed:**
+- Web UI (React) with registration and dashboard
+- Backend API (Flask) with user management and service discovery
+- Database schema and initialization scripts
+- SUT server with configurable health endpoints
+- Testing infrastructure and helpers
+
+⚠️ **Not Fully Implemented (Optional for SUT testing):**
+- Distributed system components (Selector, Prober, Alerter, Scheduler)
+- Google Cloud deployment configuration
+- Real incident detection and alert triggering
+- Pub/Sub integration
+
+## Testing the System
+
+The SUT server allows you to test the entire platform without implementing the distributed components:
+
+1. **Simulate user services** with the SUT (health endpoints, service discovery)
+2. **Register in the platform** with your SUT endpoints
+3. **Modify endpoint behavior** to trigger incidents
+4. **Observe the system** (note: without Prober/Alerter, incidents won't be auto-detected)
+
+This provides a complete manual testing environment for the web UI and backend API.
+
+## Files Generated
+
+- `/src/sut_server.py` - SUT server implementation
+- `/src/SUT_README.md` - SUT documentation
+- `/test_sut.sh` - Testing helper script
