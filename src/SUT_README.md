@@ -14,7 +14,7 @@ The SUT server simulates a user's service infrastructure for testing the alertin
 ### 1. Start the SUT server
 
 ```bash
-cd /home/ciesla/Documents/Erasmus/EDI/irio-alerting-platform/src
+cd src/sut
 python3 sut_server.py
 ```
 
