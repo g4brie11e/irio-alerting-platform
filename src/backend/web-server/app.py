@@ -20,6 +20,9 @@ load_dotenv(dotenv_path)
 app = Flask(__name__)
 CORS(app)
 
+# Configuration constants
+MAX_TIMEOUT_S = 60  # Maximum timeout threshold allowed (in seconds)
+
 @app.route('/', methods=['GET'])
 def index():
     return render_template('index.html')
@@ -35,6 +38,10 @@ def register():
     probing_frequency = data.get('probingFrequency')
     incident_cooldown = data.get('incidentCooldown')
     timeout_threshold = data.get('timeoutThreshold', 30)
+    
+    # Validate timeout threshold
+    if timeout_threshold > MAX_TIMEOUT_S:
+        return jsonify({'error': f'Timeout threshold cannot exceed {MAX_TIMEOUT_S} seconds'}), 400
     
     try:
         # Perform service discovery

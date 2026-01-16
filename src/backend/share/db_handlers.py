@@ -120,8 +120,9 @@ def evaluate_incidents(user_id, conn=None):
                 
                 elif incident['incident_type'] == 'bad_codes':
                     # Check bad response codes percentage across sample
+                    # Note: -1 is always treated as a bad code (connection/DNS errors)
                     bad_codes = [int(c.strip()) for c in incident['bad_response_codes'].split(',')] if incident['bad_response_codes'] else []
-                    bad_count = sum(1 for d in sample_data if not d['timeout'] and d['response_code'] in bad_codes)
+                    bad_count = sum(1 for d in sample_data if not d['timeout'] and (d['response_code'] in bad_codes or d['response_code'] == -1))
                     total_count = len(relevant_rounds)
                     
                     if total_count > 0:

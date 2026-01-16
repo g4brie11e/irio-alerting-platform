@@ -48,7 +48,8 @@ The users of the product register to the alerting platform by specifying the fol
 - URL of their alert endpoint (for posting alerts),
 - set of incident specifications they are interested in,
 - desired probing frequency (in seconds between probes),
-- incident cooldown (in seconds).
+- incident cooldown (in seconds),
+- timeout threshold for probes (cannot exceed 60s).
 
 The above configuration is sent via a form on the platform's web UI. The user then receives a user ID which can be used to query health information or remove the account from the platform.
 
@@ -69,6 +70,7 @@ Incident specification comprises of:
 - minimum number of affected instances,
 - sample size (number of probes to draw statistics from),
 - offending latency threshold and percentile or offending response code ranges and their share percentage.
+    > Note: errors from connection/DNS failure result in response code -1 which is always considered a bad code, regardless of the user's specification.
 
 ### Probing frequency
 Note that probing frequency relates to the frequency of *sending* requests to the user's health endpoints. How frequently they are *received* depends on the user's current service latency.
@@ -90,7 +92,7 @@ The monitoring system is to be deployed to Google Cloud via CloudRun.
 - postgres database behind Google Cloud SQL API (*database*),
 - instances containerised with Docker.
 
-> For local testing, a pub/sub emulator (*pubsub*), a cron scheduler (*scheduler*), a local postgres database (*database*), and a docker-compose configuration should be used.
+> For local testing, a pub/sub emulator (*pubsub*), a script scheduler (*scheduler*), a local postgres database (*database*), and a docker-compose configuration should be used.
 
 The web UI is hosted by the distributed system (requests are served by dedicated instances).
 - any technology can be used for this part of the project.
@@ -128,12 +130,52 @@ For internal data:
 ### Pubsub
 The pubsub service contains a topic for every type of subscriber. The subscribers are described in the following section.
 
+For local development, manage the emulator and topics via:
+
+- Start emulator and create topics:
+
+    ```bash
+    cd backend/utils
+    python3 manage_pubsub.py start
+    ```
+
+- Recreate topics (delete + create to clear queued messages):
+
+    ```bash
+    cd backend/utils
+    python3 manage_pubsub.py recreate
+    ```
+
+- Stop emulator:
+
+    ```bash
+    cd backend/utils
+    python3 manage_pubsub.py stop
+    ```
+
+Verify Pub/Sub locally using the tick subscriber demo:
+
+```bash
+cd backend/utils
+# Start subscriber first
+python3 tick_subscriber_demo.py --recreate
+
+# In another terminal: start scheduler to publish ticks
+python3 scheduler_local.py --interval 1
+```
+
+Config is loaded from `backend/.env`:
+- `PUBSUB_EMULATOR_HOST`
+- `PUBSUB_PROJECT_ID`
+
 ### Subscribers
 
 #### Selector
 Selector waits for scheduled tick messages and upon receiving does the following:
 1. Read the last round ID from `Rounds` table, increment it, and insert the new one into `Rounds`. A new round has now begun.
-2. Query the `HealthEndpoints` table for all health endpoints of all users and publish Prober messages `(round, user_id, endpoint)`.
+2. Query the `Users` table and check which users want to send probes in this round (based on probing frequency).
+    - Local policy: a user is selected if `round_id % probing_frequency_s == 0` (ticks are 1s apart).
+3. Query the `HealthEndpoints` table for all health endpoints of the chosen users and publish Prober messages `(round, user_id, endpoint)`.
 
 > Note: Selector may skip a round if it crashes after receiving the published message.
 > 1. If it crashes before inserting a new round into the `Rounds` table, then that round is completely ignored (and all not-yet-received probes sent before this round will have an incorrectly estimated latency, we're sorry for that).
@@ -144,7 +186,7 @@ Prober waits for `(round, user_id, endpoint)` messages and upon receiving does t
 1. Send a health probe to the endpoint and start a timer.
 2. Receive the response (with timeout specified for this user) and stop the timer.
 3. Insert the collected probe data to the `TimeSeries` table.
-4. Query the `Rounds`, `TimeSeries`, and `Incidents` tables for the user, and for every specified incident (starting from highest severity level) evaluate whether it is currently occuring. If so, then publish an Alerter message `(most_recent_round, user_id, incident_id)` and return (we don't want to publish incidents with lower severity levels as they will be ignored in any case).
+4. Query the `Rounds`, `TimeSeries`, and `Incidents` tables for the user, and for every specified incident evaluate whether it is currently occuring. Then for all occuring incidents (but only those with the highest severity level among all occuring incidents), publish an Alerter message `(most_recent_round, user_id, incident_id)` (we don't want to publish incidents with lower severity levels as they will be ignored in any case).
 
 > Note that step 4. may not even query the newly inserted probe at all as it is specifically interested in the most recent data.
 
@@ -171,6 +213,28 @@ Alerter waits for `(round, user_id, incident_id)` messages and upon receiving do
 
 ### Scheduler
 The scheduler simply publishes periodic tick messages to the Selector's topic (every second).
+
+For local development, use the lightweight Python scheduler script:
+
+- Start the Pub/Sub emulator and create topics:
+
+    ```bash
+    cd backend/utils
+    python3 manage_pubsub.py start
+    ```
+
+- Run the local scheduler (publishes a tick every second by default):
+
+    ```bash
+    cd backend/utils
+    python3 scheduler_local.py                 # 1s interval, until Ctrl+C
+    python3 scheduler_local.py --interval 2.5  # custom interval
+    python3 scheduler_local.py --duration 60   # run for 60s then exit
+    ```
+
+Configuration is read from `backend/.env`:
+- `PUBSUB_EMULATOR_HOST` (e.g., `localhost:8085`)
+- `PUBSUB_PROJECT_ID` (e.g., `alerting-platform-local`)
 
 ### Web server
 Apart from subscribers, there is another type of instances deployed in the system, namely the web server.
