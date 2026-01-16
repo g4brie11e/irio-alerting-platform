@@ -7,27 +7,14 @@ from psycopg2.extras import RealDictCursor
 import uuid
 import requests
 from dotenv import load_dotenv
+from os.path import join, dirname
+from share.db_handlers import get_db, evaluate_incidents
 
-# Load environment variables from .env file
-load_dotenv()
+dotenv_path = join(dirname(__file__), '../.env')
+load_dotenv(dotenv_path)
 
 app = Flask(__name__)
 CORS(app)
-
-# Database connection
-def get_db():
-    try:
-        conn = psycopg2.connect(
-            dbname=os.getenv('DB_NAME', 'alerting_platform'),
-            user=os.getenv('DB_USER', 'postgres'),
-            password=os.getenv('DB_PASSWORD', 'postgres'),
-            host=os.getenv('DB_HOST', 'localhost'),
-            port=os.getenv('DB_PORT', '5432')
-        )
-        return conn
-    except psycopg2.OperationalError as e:
-        print(f"Error: Could not connect to database. {str(e)}")
-        raise
 
 @app.route('/', methods=['GET'])
 def index():
@@ -126,95 +113,6 @@ def register():
         return jsonify({'error': f'Service discovery failed: {str(e)}'}), 400
     except Exception as e:
         return jsonify({'error': str(e)}), 500
-
-def evaluate_incidents(user_id, conn=None):
-    """
-    Evaluate all incidents for a user based on recent timeseries data.
-    Returns a list of triggered incidents.
-    """
-    should_close = False
-    if conn is None:
-        conn = get_db()
-        should_close = True
-    
-    try:
-        cur = conn.cursor(cursor_factory=RealDictCursor)
-        
-        # Get incident specs
-        cur.execute('SELECT * FROM incidents WHERE user_id = %s', (user_id,))
-        incidents = [dict(row) for row in cur.fetchall()]
-        
-        if not incidents:
-            return []
-        
-        # Get all timeseries data
-        cur.execute('''
-            SELECT endpoint_url, latency_ms, response_code, timeout, round_id
-            FROM timeseries
-            WHERE user_id = %s
-            ORDER BY round_id DESC
-        ''', (user_id,))
-        
-        timeseries = [dict(row) for row in cur.fetchall()]
-        cur.close()
-        
-        if not timeseries:
-            return []
-        
-        # Get all unique rounds sorted descending
-        all_rounds = sorted(list(set(ts['round_id'] for ts in timeseries)), reverse=True)
-        
-        triggered_incidents = []
-        
-        # Check each incident specification
-        for incident in incidents:
-            triggered = False
-            
-            # Get the last N rounds based on sample_size
-            sample_size = incident['sample_size'] or 5
-            relevant_rounds = all_rounds[:sample_size]
-            sample_data = [ts for ts in timeseries if ts['round_id'] in relevant_rounds]
-            
-            if incident['incident_type'] == 'latency':
-                # Check latency percentile across sample
-                latencies = sorted([d['latency_ms'] for d in sample_data if not d['timeout']])
-                
-                if len(latencies) >= incident['min_affected_instances']:
-                    percentile_index = int((incident['percent'] / 100.0) * len(latencies)) - 1
-                    percentile_index = max(0, percentile_index)
-                    percentile_value = latencies[percentile_index]
-                    if percentile_value > incident['latency_threshold_ms']:
-                        triggered = True
-            
-            elif incident['incident_type'] == 'bad_codes':
-                # Check bad response codes percentage across sample
-                bad_codes = [int(c.strip()) for c in incident['bad_response_codes'].split(',')] if incident['bad_response_codes'] else []
-                bad_count = sum(1 for d in sample_data if not d['timeout'] and d['response_code'] in bad_codes)
-                total_count = sum(1 for d in sample_data if not d['timeout'])
-                
-                if total_count > 0:
-                    bad_percent = (bad_count / total_count) * 100
-                    if bad_percent >= incident['percent'] and bad_count >= incident['min_affected_instances']:
-                        triggered = True
-            
-            elif incident['incident_type'] == 'timeout':
-                # Check timeout percentage across sample
-                timeout_count = sum(1 for d in sample_data if d['timeout'])
-                total_count = len(sample_data)
-                
-                if total_count > 0:
-                    timeout_percent = (timeout_count / total_count) * 100
-                    if timeout_percent >= incident['percent'] and timeout_count >= incident['min_affected_instances']:
-                        triggered = True
-            
-            if triggered:
-                triggered_incidents.append(incident)
-        
-        return triggered_incidents
-    
-    finally:
-        if should_close and conn:
-            conn.close()
 
 @app.route('/api/user/<user_id>/health', methods=['GET'])
 def get_user_health(user_id):

@@ -9,20 +9,21 @@ import sys
 import psycopg2
 from psycopg2 import sql
 from dotenv import load_dotenv
+from os.path import join, dirname
 
-# Load environment variables from .env file
-load_dotenv()
+dotenv_path = join(dirname(__file__), '../.env')
+load_dotenv(dotenv_path)
 
 def init_db():
     """Initialize the database with all required tables."""
     
     try:
         conn = psycopg2.connect(
-            dbname=os.getenv('DB_NAME', 'alerting_platform'),
-            user=os.getenv('DB_USER', 'postgres'),
-            password=os.getenv('DB_PASSWORD', 'postgres'),
-            host=os.getenv('DB_HOST', 'localhost'),
-            port=os.getenv('DB_PORT', '5432')
+            dbname=os.getenv('DB_NAME'),
+            user=os.getenv('DB_USER'),
+            password=os.getenv('DB_PASSWORD'),
+            host=os.getenv('DB_HOST'),
+            port=os.getenv('DB_PORT')
         )
     except psycopg2.OperationalError as e:
         print(f"Error: Could not connect to database. {str(e)}")
