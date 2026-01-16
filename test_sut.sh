@@ -2,8 +2,6 @@
 # Test helper script for SUT server
 # Usage: ./test_sut.sh [command]
 
-#cehck the function "usage" to know the routs and what are the key words to use
-
 set -e
 
 BASE_URL="http://localhost:5001"
