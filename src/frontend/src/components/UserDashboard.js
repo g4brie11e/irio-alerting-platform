@@ -8,6 +8,18 @@ function UserDashboard({ userId, onUserDeleted }) {
   const [error, setError] = useState('');
   const [deleting, setDeleting] = useState(false);
   const [roundsToShow, setRoundsToShow] = useState(20);
+  const [showColorSettings, setShowColorSettings] = useState(false);
+  
+  // Customizable latency thresholds (purely visual, stored in localStorage)
+  const [colorThresholds, setColorThresholds] = useState(() => {
+    const saved = localStorage.getItem('latencyColorThresholds');
+    return saved ? JSON.parse(saved) : { good: 200, ok: 500 };
+  });
+
+  // Save color thresholds to localStorage whenever they change
+  useEffect(() => {
+    localStorage.setItem('latencyColorThresholds', JSON.stringify(colorThresholds));
+  }, [colorThresholds]);
 
   useEffect(() => {
     fetchUserData();
@@ -233,23 +245,75 @@ function UserDashboard({ userId, onUserDeleted }) {
       <div className="bg-white rounded-lg shadow p-6">
         <div className="flex justify-between items-center mb-4">
           <h2 className="text-2xl font-bold text-gray-900">Recent Probe Data</h2>
-          <div className="flex items-center gap-2">
-            <label htmlFor="roundsSelect" className="text-sm font-medium text-gray-700">
-              Show rounds:
-            </label>
-            <select
-              id="roundsSelect"
-              value={roundsToShow}
-              onChange={(e) => setRoundsToShow(Number(e.target.value))}
-              className="border border-gray-300 rounded px-3 py-1 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+          <div className="flex items-center gap-4">
+            <button
+              onClick={() => setShowColorSettings(!showColorSettings)}
+              className="text-sm text-blue-600 hover:text-blue-800 underline"
             >
-              <option value={10}>10</option>
-              <option value={20}>20</option>
-              <option value={30}>30</option>
-              <option value={50}>50</option>
-            </select>
+              {showColorSettings ? 'Hide' : 'Show'} Color Settings
+            </button>
+            <div className="flex items-center gap-2">
+              <label htmlFor="roundsSelect" className="text-sm font-medium text-gray-700">
+                Show rounds:
+              </label>
+              <select
+                id="roundsSelect"
+                value={roundsToShow}
+                onChange={(e) => setRoundsToShow(Number(e.target.value))}
+                className="border border-gray-300 rounded px-3 py-1 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+              >
+                <option value={10}>10</option>
+                <option value={20}>20</option>
+                <option value={30}>30</option>
+                <option value={50}>50</option>
+              </select>
+            </div>
           </div>
         </div>
+
+        {/* Color Settings Panel */}
+        {showColorSettings && (
+          <div className="mb-4 p-4 bg-blue-50 border border-blue-200 rounded">
+            <h3 className="text-sm font-medium text-gray-700 mb-3">Customize Latency Color Thresholds (Visual Only)</h3>
+            <p className="text-xs text-gray-600 mb-3">These settings only affect the grid colors and do not impact the alerting platform.</p>
+            <div className="flex gap-4">
+              <div>
+                <label className="block text-xs font-medium text-gray-700 mb-1">
+                  Good threshold (ms)
+                </label>
+                <input
+                  type="number"
+                  value={colorThresholds.good}
+                  onChange={(e) => setColorThresholds(prev => ({ ...prev, good: Number(e.target.value) }))}
+                  min="1"
+                  className="border border-gray-300 rounded px-2 py-1 text-sm w-24"
+                />
+                <p className="text-xs text-gray-500 mt-1">&lt; {colorThresholds.good}ms = Green</p>
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-gray-700 mb-1">
+                  OK threshold (ms)
+                </label>
+                <input
+                  type="number"
+                  value={colorThresholds.ok}
+                  onChange={(e) => setColorThresholds(prev => ({ ...prev, ok: Number(e.target.value) }))}
+                  min={colorThresholds.good + 1}
+                  className="border border-gray-300 rounded px-2 py-1 text-sm w-24"
+                />
+                <p className="text-xs text-gray-500 mt-1">{colorThresholds.good}-{colorThresholds.ok}ms = Light Green</p>
+              </div>
+              <div className="flex items-end">
+                <button
+                  onClick={() => setColorThresholds({ good: 200, ok: 500 })}
+                  className="text-xs text-blue-600 hover:text-blue-800 underline mb-1"
+                >
+                  Reset to defaults
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
         
         {/* Color Legend */}
         <div className="mb-4 p-3 bg-gray-50 rounded">
@@ -269,15 +333,15 @@ function UserDashboard({ userId, onUserDeleted }) {
             </div>
             <div className="flex items-center">
               <div className="w-8 h-6 bg-green-500 border border-green-600 mr-1"></div>
-              <span>Good (&lt;200ms)</span>
+              <span>Good (&lt;{colorThresholds.good}ms)</span>
             </div>
             <div className="flex items-center">
               <div className="w-8 h-6 bg-green-300 border border-green-400 mr-1"></div>
-              <span>OK (200-500ms)</span>
+              <span>OK ({colorThresholds.good}-{colorThresholds.ok}ms)</span>
             </div>
             <div className="flex items-center">
               <div className="w-8 h-6 bg-yellow-400 border border-yellow-500 mr-1"></div>
-              <span>Slow (&gt;500ms)</span>
+              <span>Slow (&gt;{colorThresholds.ok}ms)</span>
             </div>
           </div>
         </div>
@@ -310,8 +374,8 @@ function UserDashboard({ userId, onUserDeleted }) {
                 if (code && (code >= 400)) return 'bg-purple-500 text-white'; // Bad code
                 
                 const latency = data.latency_ms;
-                if (latency < 200) return 'bg-green-500 text-white';
-                if (latency < 500) return 'bg-green-300 text-gray-900';
+                if (latency < colorThresholds.good) return 'bg-green-500 text-white';
+                if (latency < colorThresholds.ok) return 'bg-green-300 text-gray-900';
                 return 'bg-yellow-400 text-gray-900';
               };
 

@@ -137,12 +137,24 @@ def generate_users(conn, num_users: int = 8, endpoints_per_user: int = 3):
     return users
 
 
-def generate_timeseries(conn, rounds_rows, users, timeout_rate=0.08, error_rate=0.07):
-    """Generate timeseries data for every endpoint across rounds."""
+def generate_timeseries(conn, rounds_rows, users, timeout_rate=0.08, error_rate=0.07, skip_rate=0.03):
+    """Generate timeseries data for every endpoint across rounds.
+    
+    Args:
+        skip_rate: Probability of skipping a datapoint to simulate lost/delayed data
+    """
+    total_records = 0
+    skipped_records = 0
+    
     with conn.cursor() as cur:
         for round_pk, round_number in rounds_rows:
             for user in users:
                 for endpoint in user["endpoints"]:
+                    # Simulate lost or not-yet-delivered datapoints
+                    if random.random() < skip_rate:
+                        skipped_records += 1
+                        continue
+                    
                     is_timeout = random.random() < timeout_rate
                     if is_timeout:
                         latency_ms = random.randint(3000, 5000)
@@ -161,7 +173,10 @@ def generate_timeseries(conn, rounds_rows, users, timeout_rate=0.08, error_rate=
                         """,
                         (user["user_id"], endpoint, round_pk, is_timeout, latency_ms, response_code),
                     )
+                    total_records += 1
         conn.commit()
+    
+    return total_records, skipped_records
 
 
 def generate_event_log(conn, rounds_rows, users):
@@ -190,9 +205,18 @@ def main():
     try:
         rounds_rows = ensure_rounds(conn, total_rounds=60)  # 0..60
         users = generate_users(conn, num_users=10, endpoints_per_user=3)
-        generate_timeseries(conn, rounds_rows, users)
+        total_records, skipped_records = generate_timeseries(conn, rounds_rows, users)
         generate_event_log(conn, rounds_rows, users)
-        print("Sample data generated successfully.")
+        
+        print("\n" + "="*60)
+        print("Sample data generated successfully!")
+        print("="*60)
+        print(f"\nGenerated {len(rounds_rows)} rounds (0-{len(rounds_rows)-1})")
+        print(f"Generated {total_records} timeseries records ({skipped_records} skipped to simulate lost data)")
+        print(f"\nCreated {len(users)} users:")
+        for i, user in enumerate(users, 1):
+            print(f"  {i}. {user['user_id']}")
+        print("\n" + "="*60 + "\n")
     finally:
         conn.close()
 
