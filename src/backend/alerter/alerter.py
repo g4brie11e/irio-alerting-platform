@@ -100,13 +100,13 @@ def send_alert_http(alert_endpoint: str, incident_name: str, severity: int) -> b
         return False
 
 
-def log_alert_to_event_log(user_id: str, incident_id: int, incident_round: int, severity: int):
+def log_alert_to_event_log(user_id: str, incident_name: str, incident_round: int, severity: int):
     """
     Log alert to EventLog table for audit trail.
     
     Args:
         user_id: User ID
-        incident_id: Incident ID
+        incident_name: Incident name
         incident_round: Round number
         severity: Severity level
     """
@@ -115,9 +115,9 @@ def log_alert_to_event_log(user_id: str, incident_id: int, incident_round: int, 
     
     try:
         cursor.execute("""
-            INSERT INTO event_log (user_id, incident_id, round_id, severity, timestamp)
-            VALUES (%s, %s, %s, %s, %s)
-        """, (user_id, incident_id, incident_round, severity, datetime.now(timezone.utc)))
+            INSERT INTO event_log (user_id, incident_name, round_id, severity)
+            VALUES (%s, %s, %s, %s)
+        """, (user_id, incident_name, incident_round, severity))
         conn.commit()
     except Exception as e:
         print(f"Error logging alert to EventLog: {e}")
@@ -173,7 +173,7 @@ def process_alert_job(round_id: int, user_id: str, incident_id: int):
         lock_cursor.execute("""
             SELECT name, severity 
             FROM incidents 
-            WHERE incident_id = %s AND user_id = %s
+            WHERE id = %s AND user_id = %s
         """, (incident_id, user_id))
         
         inc_row = lock_cursor.fetchone()
@@ -237,7 +237,7 @@ def process_alert_job(round_id: int, user_id: str, incident_id: int):
             send_alert_http(alert_endpoint, incident_name, incident_severity)
             
             # Step 7: Log to EventLog
-            log_alert_to_event_log(user_id, incident_id, round_id, incident_severity)
+            log_alert_to_event_log(user_id, incident_name, round_id, incident_severity)
             
             print(f"✓ Alert processed: user={user_id}, incident={incident_name}, round={round_id}, severity={incident_severity}")
     

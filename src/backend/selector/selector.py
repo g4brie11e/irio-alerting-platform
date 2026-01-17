@@ -86,7 +86,7 @@ def publish_prober_jobs(publisher: pubsub_v1.PublisherClient, topic_path: str, r
         payload = {
             'type': 'probe',
             'round_id': round_id,
-            'user_id': user_id,
+            'user_id': str(user_id),
             'endpoint_url': ep,
         }
         data = json.dumps(payload).encode('utf-8')

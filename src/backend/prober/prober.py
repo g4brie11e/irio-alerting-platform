@@ -71,9 +71,9 @@ def probe_endpoint(endpoint_url: str, timeout_sec: float) -> Dict[str, Any]:
         timeout_sec: Timeout in seconds
     
     Returns dict with:
-        - latency_ms: int or None (if timeout/error)
+        - latency_ms: int
         - response_code: int or None (if timeout/connection error)
-        - is_timeout: bool
+        - timeout: bool
     """
     start = time.time()
     
@@ -83,13 +83,14 @@ def probe_endpoint(endpoint_url: str, timeout_sec: float) -> Dict[str, Any]:
         return {
             'latency_ms': elapsed_ms,
             'response_code': response.status_code,
-            'is_timeout': False
+            'timeout': False
         }
     except requests.Timeout:
+        elapsed_ms = int((time.time() - start) * 1000)
         return {
-            'latency_ms': None,
+            'latency_ms': elapsed_ms,
             'response_code': None,
-            'is_timeout': True
+            'timeout': True
         }
     except requests.RequestException as e:
         # Connection errors, DNS failures, etc.
@@ -98,7 +99,7 @@ def probe_endpoint(endpoint_url: str, timeout_sec: float) -> Dict[str, Any]:
         return {
             'latency_ms': elapsed_ms,
             'response_code': -1,
-            'is_timeout': False
+            'timeout': False
         }
 
 
@@ -111,16 +112,15 @@ def record_timeseries(round_id: int, user_id: int, endpoint_url: str, probe_resu
     
     try:
         cursor.execute("""
-            INSERT INTO timeseries (round_id, user_id, endpoint_url, latency_ms, response_code, is_timeout, timestamp)
-            VALUES (%s, %s, %s, %s, %s, %s, %s)
+            INSERT INTO timeseries (round_id, user_id, endpoint_url, latency_ms, response_code, timeout)
+            VALUES (%s, %s, %s, %s, %s, %s)
         """, (
             round_id,
             user_id,
             endpoint_url,
             probe_result['latency_ms'],
             probe_result['response_code'],
-            probe_result['is_timeout'],
-            datetime.now(timezone.utc)
+            probe_result['timeout']
         ))
         conn.commit()
     finally:
@@ -148,7 +148,7 @@ def publish_alert_job(publisher: pubsub_v1.PublisherClient, alerter_topic_path: 
     """
     payload = {
         'round_id': round_id,
-        'user_id': user_id,
+        'user_id': str(user_id),
         'incident_id': incident_id
     }
     message = json.dumps(payload).encode('utf-8')
@@ -189,7 +189,7 @@ def run_prober(subscription_name: str):
             record_timeseries(round_id, user_id, endpoint_url, probe_result)
             
             # Log result
-            if probe_result['is_timeout']:
+            if probe_result['timeout']:
                 print(f"  → TIMEOUT")
             elif probe_result['response_code'] is None:
                 print(f"  → ERROR (latency: {probe_result['latency_ms']}ms)")
@@ -204,7 +204,7 @@ def run_prober(subscription_name: str):
                 highest_severity_incidents = filter_highest_severity_incidents(incidents)
                 print(f"  → Found {len(incidents)} incident(s), {len(highest_severity_incidents)} highest-severity")
                 for inc in highest_severity_incidents:
-                    publish_alert_job(publisher, alerter_topic_path, round_id, user_id, inc['incident_id'])
+                    publish_alert_job(publisher, alerter_topic_path, round_id, user_id, inc['id'])
             
             message.ack()
             

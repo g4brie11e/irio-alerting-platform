@@ -107,8 +107,8 @@ def receive_alert():
     alert_data = request.get_json()
     print(f"\n[ALERT RECEIVED] {datetime.now().isoformat()}")
     print(f"  Incident: {alert_data.get('incident_name')}")
-    print(f"  Severity: {alert_data.get('severity_level')}")
-    print(f"  User: {alert_data.get('user_id')}")
+    print(f"  Severity: {alert_data.get('severity')}")
+    print(f"  Timestamp: {alert_data.get('timestamp')}")
     
     return jsonify({
         'status': 'alert_received',
