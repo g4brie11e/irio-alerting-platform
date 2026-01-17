@@ -32,9 +32,11 @@ sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')
 from share.config import load_config  # noqa: E402
 from share.db_handlers_async import get_db_pool  # noqa: E402
 from share.pubsub_handlers import ensure_topic, ensure_subscription  # noqa: E402
+from share.logging import configure_logging  # noqa: E402
 
 # Load configuration
 EMULATOR_HOST, PROJECT_ID = load_config()
+logger = configure_logging("selector")
 SELECTOR_TOPIC = 'selector-topic'
 PROBER_TOPIC = 'prober-topic'
 
@@ -104,7 +106,7 @@ async def process_tick(pool: asyncpg.Pool, publisher: pubsub_v1.PublisherClient,
         publish_prober_jobs(publisher, prober_topic_path, new_round, user_id, endpoints)
         total_jobs += len(endpoints)
     
-    print(f"Round {new_round}: published {total_jobs} prober jobs for {len(users)} users")
+    logger.info("round_completed", round_id=new_round, total_jobs=total_jobs, users_count=len(users))
 
 
 def run_selector(subscription_name: str):
@@ -121,8 +123,7 @@ def run_selector(subscription_name: str):
     # Subscription to selector-topic
     subscription_path = ensure_subscription(subscriber, PROJECT_ID, selector_topic_path, subscription_name)
 
-    print(f"Selector listening on: {subscription_path}")
-    print(f"Project={PROJECT_ID}, Emulator={EMULATOR_HOST}")
+    logger.info("selector_initialized", subscription=subscription_path, project_id=PROJECT_ID, emulator_host=EMULATOR_HOST)
 
     # Create event loop for async operations
     loop = asyncio.new_event_loop()
@@ -147,13 +148,11 @@ def run_selector(subscription_name: str):
             message.ack()
                 
         except Exception as e:
-            print('Selector error scheduling task:', e)
-            import traceback
-            traceback.print_exc()
+            logger.error("selector_scheduling_error", error=str(e))
             message.nack()
 
     streaming_pull_future = subscriber.subscribe(subscription_path, callback=callback)
-    print("Selector started. Press Ctrl+C to stop.")
+    logger.info("selector_started")
 
     try:
         # Run event loop in separate thread
@@ -165,7 +164,7 @@ def run_selector(subscription_name: str):
         streaming_pull_future.result()
     except KeyboardInterrupt:
         streaming_pull_future.cancel()
-        print("Stopping selector...")
+        logger.info("selector_stopping")
     finally:
         # Cleanup
         loop.run_until_complete(pool.close())

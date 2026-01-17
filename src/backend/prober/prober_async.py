@@ -29,6 +29,7 @@ from typing import Dict, Any
 
 import aiohttp
 import asyncpg
+import structlog
 from google.cloud import pubsub_v1
 from concurrent.futures import TimeoutError
 
@@ -37,9 +38,11 @@ sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')
 from share.config import load_config  # noqa: E402
 from share.db_handlers_async import get_db_pool, evaluate_incidents_async  # noqa: E402
 from share.pubsub_handlers import ensure_topic, ensure_subscription  # noqa: E402
+from share.logging import configure_logging  # noqa: E402
 
 # Load configuration
 EMULATOR_HOST, PROJECT_ID = load_config()
+logger = configure_logging("prober")
 
 PROBER_TOPIC = 'prober-topic'
 ALERTER_TOPIC = 'alerter-topic'
@@ -97,7 +100,7 @@ async def probe_endpoint_async(session: aiohttp.ClientSession, endpoint_url: str
     except Exception as e:
         # Connection errors, DNS failures, etc.
         elapsed_ms = int((time.time() - start) * 1000)
-        print(f"Request error for {endpoint_url}: {e}")
+        logger.error("request_error", endpoint=endpoint_url, error=str(e))
         return {
             'latency_ms': elapsed_ms,
             'response_code': -1,
@@ -149,7 +152,7 @@ def publish_alert_job(publisher: pubsub_v1.PublisherClient, alerter_topic_path: 
     }
     message = json.dumps(payload).encode('utf-8')
     publisher.publish(alerter_topic_path, data=message)
-    print(f"Published alert job: round={round_id}, user={user_id}, incident={incident_id}")
+    logger.info("alert_job_published", round_id=round_id, user_id=str(user_id), incident_id=incident_id)
 
 
 async def process_probe_job(pool: asyncpg.Pool, session: aiohttp.ClientSession, 
@@ -158,7 +161,7 @@ async def process_probe_job(pool: asyncpg.Pool, session: aiohttp.ClientSession,
     """
     Process a single probe job asynchronously.
     """
-    print(f"[Round {round_id}] Probing user {user_id}: {endpoint_url}")
+    logger.info("probe_started", round_id=round_id, user_id=str(user_id), endpoint=endpoint_url)
     
     # Get user's timeout threshold
     timeout_sec = await get_user_timeout_threshold(pool, user_id)
@@ -170,15 +173,15 @@ async def process_probe_job(pool: asyncpg.Pool, session: aiohttp.ClientSession,
     try:
         await record_timeseries(pool, round_id, user_id, endpoint_url, probe_result)
     except Exception as e:
-        print(f'ERROR on timeseries entry: {e}')
+        logger.error("timeseries_record_failed", error=str(e), round_id=round_id, user_id=str(user_id))
 
     # Log result
     if probe_result['timeout']:
-        print(f"  → TIMEOUT")
+        logger.info("probe_result", result="timeout", round_id=round_id, user_id=str(user_id), endpoint=endpoint_url)
     elif probe_result['response_code'] == -1:
-        print(f"  → ERROR (latency: {probe_result['latency_ms']}ms)")
+        logger.info("probe_result", result="error", latency_ms=probe_result['latency_ms'], round_id=round_id, user_id=str(user_id), endpoint=endpoint_url)
     else:
-        print(f"  → {probe_result['response_code']} ({probe_result['latency_ms']}ms)")
+        logger.info("probe_result", result="success", status_code=probe_result['response_code'], latency_ms=probe_result['latency_ms'], round_id=round_id, user_id=str(user_id), endpoint=endpoint_url)
     
     # Evaluate incidents for this user
     incidents = await evaluate_incidents_async(pool, user_id)
@@ -186,7 +189,7 @@ async def process_probe_job(pool: asyncpg.Pool, session: aiohttp.ClientSession,
     # Publish alert jobs only for highest-severity incidents
     if incidents:
         highest_severity_incidents = filter_highest_severity_incidents(incidents)
-        print(f"  → Found {len(incidents)} incident(s), {len(highest_severity_incidents)} highest-severity for endpoint {endpoint_url}")
+        logger.info("incidents_detected", total=len(incidents), highest_severity=len(highest_severity_incidents), round_id=round_id, user_id=str(user_id), endpoint=endpoint_url)
         for inc in highest_severity_incidents:
             publish_alert_job(publisher, alerter_topic_path, round_id, user_id, inc['id'])
 
@@ -205,8 +208,7 @@ def run_prober(subscription_name: str):
     # Subscription to prober-topic
     subscription_path = ensure_subscription(subscriber, PROJECT_ID, prober_topic_path, subscription_name)
 
-    print(f"Prober listening on: {subscription_path}")
-    print(f"Project={PROJECT_ID}, Emulator={EMULATOR_HOST}\n")
+    logger.info("prober_initialized", subscription=subscription_path, project_id=PROJECT_ID, emulator_host=EMULATOR_HOST)
 
     # Create event loop for async operations
     loop = asyncio.new_event_loop()
@@ -243,13 +245,11 @@ def run_prober(subscription_name: str):
             message.ack()
             
         except Exception as e:
-            print(f"Error scheduling probe: {e}")
-            import traceback
-            traceback.print_exc()
+            logger.error("probe_scheduling_error", error=str(e))
             message.nack()
 
     streaming_pull_future = subscriber.subscribe(subscription_path, callback=callback)
-    print("Prober started. Press Ctrl+C to stop.\n")
+    logger.info("prober_started")
 
     try:
         # Run event loop in separate thread
@@ -261,10 +261,10 @@ def run_prober(subscription_name: str):
         streaming_pull_future.result()
     except KeyboardInterrupt:
         streaming_pull_future.cancel()
-        print("\nStopping prober...")
+        logger.info("prober_stopping")
     except Exception as e:
         streaming_pull_future.cancel()
-        print("Prober error:", e)
+        logger.error("prober_error", error=str(e))
         sys.exit(1)
     finally:
         # Cleanup

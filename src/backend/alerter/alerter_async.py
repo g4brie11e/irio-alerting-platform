@@ -28,6 +28,7 @@ import argparse
 import asyncio
 import hashlib
 import json
+import structlog
 import os
 import sys
 from datetime import datetime, timezone
@@ -43,9 +44,11 @@ sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')
 from share.config import load_config  # noqa: E402
 from share.db_handlers_async import get_db_connection  # noqa: E402
 from share.pubsub_handlers import ensure_topic, ensure_subscription  # noqa: E402
+from share.logging import configure_logging  # noqa: E402
 
 # Load configuration
 EMULATOR_HOST, PROJECT_ID = load_config()
+logger = configure_logging("alerter")
 
 ALERTER_TOPIC = 'alerter-topic'
 MAX_CONCURRENT_ALERTS = 100  # Max concurrent aiohttp connections for alert delivery
@@ -95,14 +98,14 @@ async def send_alert_http_async(session: aiohttp.ClientSession, alert_endpoint: 
         timeout = aiohttp.ClientTimeout(total=10)
         async with session.post(alert_endpoint, json=payload, timeout=timeout) as response:
             if 200 <= response.status < 300:
-                print(f"✓ Alert sent to {alert_endpoint}: {incident_name} (severity {severity})")
+                logger.info("alert_sent", endpoint=alert_endpoint, incident_name=incident_name, severity=severity)
                 return True
             else:
-                print(f"✗ Alert endpoint returned {response.status}: {alert_endpoint}")
+                logger.warning("alert_request_failed", endpoint=alert_endpoint, status=response.status)
                 return False
             
     except Exception as e:
-        print(f"✗ Failed to send alert to {alert_endpoint}: {e}")
+        logger.error("alert_delivery_error", endpoint=alert_endpoint, error=str(e))
         return False
 
 
@@ -123,7 +126,7 @@ async def log_alert_to_event_log_async(user_id: str, incident_name: str, inciden
             VALUES ($1, $2, $3, $4)
         """, user_id, incident_name, incident_round, severity)
     except Exception as e:
-        print(f"Error logging alert to EventLog: {e}")
+        logger.error("event_log_error", error=str(e), user_id=str(user_id), incident_name=incident_name)
     finally:
         await conn.close()
 
@@ -162,10 +165,10 @@ async def process_alert_job_async(session: aiohttp.ClientSession, round_id: int,
             await lock_conn.execute("SELECT pg_advisory_lock($1)", lock_id)
         except Exception as e:
             # Lock timeout or other error
-            print(f"✗ Could not acquire lock for user {user_id} (incident {incident_id}): {e}")
+            logger.warning("lock_acquisition_failed", user_id=str(user_id), incident_id=incident_id, error=str(e))
             return
         
-        print(f"🔒 Lock acquired for user {user_id}")
+        logger.info("lock_acquired", user_id=str(user_id))
         
         # === CRITICAL SECTION (WHILE HOLDING LOCK) ===
         
@@ -177,7 +180,7 @@ async def process_alert_job_async(session: aiohttp.ClientSession, round_id: int,
         """, incident_id, user_id)
         
         if not inc_row:
-            print(f"✗ Incident {incident_id} for user {user_id} not found")
+            logger.error("incident_not_found", incident_id=incident_id, user_id=str(user_id))
             return
         
         incident_name = inc_row['name']
@@ -191,7 +194,7 @@ async def process_alert_job_async(session: aiohttp.ClientSession, round_id: int,
         """, user_id)
         
         if not user_row:
-            print(f"✗ User {user_id} not found")
+            logger.error("user_not_found", user_id=str(user_id))
             return
         
         alert_endpoint = user_row['alert_endpoint']
@@ -205,14 +208,14 @@ async def process_alert_job_async(session: aiohttp.ClientSession, round_id: int,
         # Condition 1: Incident is strictly more severe than last alert
         if incident_severity > last_alert_severity:
             should_send = True
-            print(f"  → Alert meets severity condition (new: {incident_severity} > last: {last_alert_severity})")
+            logger.info("alert_severity_condition_met", new_severity=incident_severity, last_severity=last_alert_severity, user_id=str(user_id))
         
         # Condition 2: Incident round exceeds last alert round + cooldown
         elif round_id > last_alert_round + cooldown_s:
             should_send = True
-            print(f"  → Alert meets cooldown condition ({round_id} > {last_alert_round} + {cooldown_s})")
+            logger.info("alert_cooldown_condition_met", round_id=round_id, last_round=last_alert_round, cooldown=cooldown_s, user_id=str(user_id))
         else:
-            print(f"  → Alert blocked by cooldown/severity (round {round_id}, last was {last_alert_round} + cooldown {cooldown_s})")
+            logger.info("alert_blocked", round_id=round_id, last_round=last_alert_round, cooldown=cooldown_s, user_id=str(user_id))
         
         # Step 4: If conditions met, update user record WHILE still holding lock
         if should_send:
@@ -221,14 +224,14 @@ async def process_alert_job_async(session: aiohttp.ClientSession, round_id: int,
                 SET last_alert_round = $1, last_alert_severity = $2
                 WHERE user_id = $3
             """, round_id, incident_severity, user_id)
-            print(f"  → Updated user last_alert_round={round_id}, last_alert_severity={incident_severity}")
+            logger.info("user_state_updated", last_alert_round=round_id, last_alert_severity=incident_severity, user_id=str(user_id))
         
         # Step 5: Release lock before making network calls
         try:
             await lock_conn.execute("SELECT pg_advisory_unlock($1)", lock_id)
-            print(f"🔓 Lock released for user {user_id}")
+            logger.info("lock_released", user_id=str(user_id))
         except Exception as e:
-            print(f"✗ Error releasing lock: {e}")
+            logger.error("lock_release_error", error=str(e), user_id=str(user_id))
         
         # === END CRITICAL SECTION ===
         
@@ -239,12 +242,10 @@ async def process_alert_job_async(session: aiohttp.ClientSession, round_id: int,
             # Step 7: Log to EventLog
             await log_alert_to_event_log_async(user_id, incident_name, round_id, incident_severity)
             
-            print(f"✓ Alert processed: user={user_id}, incident={incident_name}, round={round_id}, severity={incident_severity}")
+            logger.info("alert_processed", user_id=str(user_id), incident_name=incident_name, round_id=round_id, severity=incident_severity)
     
     except Exception as e:
-        print(f"✗ Unexpected error processing alert: {e}")
-        import traceback
-        traceback.print_exc()
+        logger.error("alert_processing_error", error=str(e), user_id=str(user_id))
     
     finally:
         # Ensure connection is closed
@@ -268,8 +269,7 @@ def run_alerter(subscription_name: str):
     # Subscription to alerter-topic
     subscription_path = ensure_subscription(subscriber, PROJECT_ID, alerter_topic_path, subscription_name)
 
-    print(f"Alerter listening on: {subscription_path}")
-    print(f"Project={PROJECT_ID}, Emulator={EMULATOR_HOST}\n")
+    logger.info("alerter_initialized", subscription=subscription_path, project_id=PROJECT_ID, emulator_host=EMULATOR_HOST)
 
     # Create event loop for async operations
     loop = asyncio.new_event_loop()
@@ -304,13 +304,11 @@ def run_alerter(subscription_name: str):
             message.ack()
             
         except Exception as e:
-            print(f"Error scheduling alert: {e}")
-            import traceback
-            traceback.print_exc()
+            logger.error("alert_scheduling_error", error=str(e))
             message.nack()
 
     streaming_pull_future = subscriber.subscribe(subscription_path, callback=callback)
-    print("Alerter started. Press Ctrl+C to stop.\n")
+    logger.info("alerter_started")
 
     try:
         # Run event loop in separate thread
@@ -322,10 +320,10 @@ def run_alerter(subscription_name: str):
         streaming_pull_future.result()
     except KeyboardInterrupt:
         streaming_pull_future.cancel()
-        print("\nStopping alerter...")
+        logger.info("alerter_stopping")
     except Exception as e:
         streaming_pull_future.cancel()
-        print("Alerter error:", e)
+        logger.error("alerter_error", error=str(e))
         sys.exit(1)
     finally:
         # Cleanup

@@ -4,9 +4,12 @@ from psycopg2.extras import RealDictCursor
 from dotenv import load_dotenv
 from os.path import join, dirname
 from share.logic import gen_relevant_rounds, detect_incidents
+from share.logging import configure_logging
 
 dotenv_path = join(dirname(__file__), '../.env')
 load_dotenv(dotenv_path)
+
+logger = configure_logging("db_handlers")
 
 # Database connection
 def get_db():
@@ -20,7 +23,7 @@ def get_db():
         )
         return conn
     except psycopg2.OperationalError as e:
-        print(f"Error: Could not connect to database. {str(e)}")
+        logger.error("db_connection_failed", error=str(e))
         raise
 
 
