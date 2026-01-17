@@ -112,11 +112,11 @@ function UserDashboard({ userId, onUserDeleted }) {
         ) : (
           <div>
             <h2 className="text-4xl font-bold text-red-700 mb-2">⚠ Service Unhealthy</h2>
-            <p className="text-red-600 text-lg mb-4">Active incidents detected (Severity {healthStatus.incidents[0].severity}):</p>
+            <p className="text-red-600 text-lg mb-4">Active incidents detected:</p>
             <div className="space-y-2">
-              {healthStatus.incidents.map((incident, idx) => (
+              {healthStatus.incidents && healthStatus.incidents.length > 0 && healthStatus.incidents.map((incident, idx) => (
                 <div key={idx} className="bg-red-100 rounded p-3 text-red-900 font-semibold">
-                  {incident.name}
+                  {incident.name || 'Unknown Incident'} (Severity: {incident.severity})
                 </div>
               ))}
             </div>
@@ -388,7 +388,6 @@ function UserDashboard({ userId, onUserDeleted }) {
 
               // Calculate time offsets for each round
               const mostRecentRound = recentRounds[recentRounds.length - 1];
-              const probingFrequency = user.probing_frequency_s || 10;
 
               const formatTimeOffset = (seconds) => {
                 if (seconds === 0) return 'now';
@@ -409,7 +408,7 @@ function UserDashboard({ userId, onUserDeleted }) {
                         Endpoint
                       </th>
                       {recentRounds.map(round => {
-                        const timeOffset = (round - mostRecentRound) * probingFrequency;
+                        const timeOffset = round - mostRecentRound;
                         return (
                           <th key={round} className="border border-gray-300 px-2 py-2 text-xs font-medium text-gray-700">
                             {formatTimeOffset(timeOffset)}

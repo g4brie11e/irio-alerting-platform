@@ -5,21 +5,21 @@ function RegistrationForm({ onSuccess }) {
   const [formData, setFormData] = useState({
     serviceDiscoveryUrl: '',
     alertEndpoint: '',
-    probingFrequency: 60,
-    incidentCooldown: 300,
-    timeoutThreshold: 30,
+    probingFrequency: '',
+    incidentCooldown: '',
+    timeoutThreshold: '',
     incidentSpecs: []
   });
 
   const [incidentForm, setIncidentForm] = useState({
     name: '',
-    severity: 1,
-    minAffectedInstances: 1,
+    severity: '',
+    minAffectedInstances: '',
     incidentType: 'latency',
-    sampleSize: 5,
-    percent: 95,
-    latencyThreshold: 1000,
-    badResponseCodes: '500,502,503'
+    sampleSize: '',
+    percent: '',
+    latencyThreshold: '',
+    badResponseCodes: ''
   });
 
   const [loading, setLoading] = useState(false);
@@ -30,7 +30,7 @@ function RegistrationForm({ onSuccess }) {
     const { name, value } = e.target;
     setFormData(prev => ({
       ...prev,
-      [name]: isNaN(value) ? value : Number(value)
+      [name]: value === '' ? '' : (isNaN(value) ? value : Number(value))
     }));
   };
 
@@ -38,8 +38,31 @@ function RegistrationForm({ onSuccess }) {
     const { name, value } = e.target;
     setIncidentForm(prev => ({
       ...prev,
-      [name]: isNaN(value) ? value : Number(value)
+      [name]: value === '' ? '' : (isNaN(value) ? value : Number(value))
     }));
+  };
+
+  // Validate bad response codes format: CSV of integers or ranges "start-end"
+  const isValidBadCodes = (input) => {
+    if (!input || input.trim() === '') return true; // will apply default later
+    const tokens = input.split(',').map(t => t.trim()).filter(Boolean);
+    if (tokens.length === 0) return false;
+    const inRange = (n) => Number.isInteger(n) && n >= 100 && n <= 599;
+    for (const t of tokens) {
+      if (t.includes('-')) {
+        const parts = t.split('-');
+        if (parts.length !== 2) return false;
+        const start = Number(parts[0].trim());
+        const end = Number(parts[1].trim());
+        if (!Number.isInteger(start) || !Number.isInteger(end)) return false;
+        if (start > end) return false;
+        if (!inRange(start) || !inRange(end)) return false;
+      } else {
+        const n = Number(t);
+        if (!Number.isInteger(n) || !inRange(n)) return false;
+      }
+    }
+    return true;
   };
 
   const addIncident = () => {
@@ -47,19 +70,41 @@ function RegistrationForm({ onSuccess }) {
       setError('Incident name is required');
       return;
     }
+    // Validate bad codes input when applicable
+    if (incidentForm.incidentType === 'bad_codes') {
+      if (incidentForm.badResponseCodes !== '' && !isValidBadCodes(incidentForm.badResponseCodes)) {
+        setError("Bad Response Codes must be CSV of codes or ranges like '500-599,404'.");
+        return;
+      }
+    }
+    // Determine default percent based on incident type
+    let defaultPercent = 95;  // latency: high percentile (95th)
+    if (incidentForm.incidentType === 'bad_codes' || incidentForm.incidentType === 'timeout') {
+      defaultPercent = 5;  // bad_codes/timeout: low threshold (5%)
+    }
+    
+    const incidentWithDefaults = {
+      ...incidentForm,
+      severity: incidentForm.severity === '' ? 1 : incidentForm.severity,
+      minAffectedInstances: incidentForm.minAffectedInstances === '' ? 1 : incidentForm.minAffectedInstances,
+      sampleSize: incidentForm.sampleSize === '' ? 5 : incidentForm.sampleSize,
+      percent: incidentForm.percent === '' ? defaultPercent : incidentForm.percent,
+      latencyThreshold: incidentForm.latencyThreshold === '' ? 1000 : incidentForm.latencyThreshold,
+      badResponseCodes: incidentForm.badResponseCodes === '' ? '500-599,404' : incidentForm.badResponseCodes,
+    };
     setFormData(prev => ({
       ...prev,
-      incidentSpecs: [...prev.incidentSpecs, { ...incidentForm }]
+      incidentSpecs: [...prev.incidentSpecs, incidentWithDefaults]
     }));
     setIncidentForm({
       name: '',
-      severity: 1,
-      minAffectedInstances: 1,
+      severity: '',
+      minAffectedInstances: '',
       incidentType: 'latency',
-      sampleSize: 5,
-      percent: 95,
-      latencyThreshold: 1000,
-      badResponseCodes: '500,502,503'
+      sampleSize: '',
+      percent: '',
+      latencyThreshold: '',
+      badResponseCodes: ''
     });
     setError('');
   };
@@ -89,7 +134,13 @@ function RegistrationForm({ onSuccess }) {
     }
 
     try {
-      const response = await axios.post('/api/register', formData);
+      const submitData = {
+        ...formData,
+        probingFrequency: formData.probingFrequency === '' ? 60 : formData.probingFrequency,
+        incidentCooldown: formData.incidentCooldown === '' ? 300 : formData.incidentCooldown,
+        timeoutThreshold: formData.timeoutThreshold === '' ? 30 : formData.timeoutThreshold,
+      };
+      const response = await axios.post('/api/register', submitData);
       if (response.status === 201) {
         setSuccess(`User registered successfully! User ID: ${response.data.userId}`);
         setTimeout(() => {
@@ -156,8 +207,9 @@ function RegistrationForm({ onSuccess }) {
             name="probingFrequency"
             value={formData.probingFrequency}
             onChange={handleInputChange}
+            placeholder="60"
             min="1"
-            className="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-blue-500 focus:border-blue-500"
+            className="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-blue-500 focus:border-blue-500 text-gray-900 placeholder-gray-400"
           />
         </div>
 
@@ -170,8 +222,25 @@ function RegistrationForm({ onSuccess }) {
             name="incidentCooldown"
             value={formData.incidentCooldown}
             onChange={handleInputChange}
+            placeholder="300"
             min="0"
-            className="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-blue-500 focus:border-blue-500"
+            className="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-blue-500 focus:border-blue-500 text-gray-900 placeholder-gray-400"
+          />
+        </div>
+
+        <div>
+          <label className="block text-sm font-medium text-gray-700">
+            Timeout Threshold (seconds)
+          </label>
+          <input
+            type="number"
+            name="timeoutThreshold"
+            value={formData.timeoutThreshold}
+            onChange={handleInputChange}
+            placeholder="30"
+            min="1"
+            max="60"
+            className="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-blue-500 focus:border-blue-500 text-gray-900 placeholder-gray-400"
           />
         </div>
       </div>
@@ -225,8 +294,9 @@ function RegistrationForm({ onSuccess }) {
                 name="severity"
                 value={incidentForm.severity}
                 onChange={handleIncidentChange}
+                placeholder="1"
                 min="1"
-                className="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-blue-500 focus:border-blue-500"
+                className="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-blue-500 focus:border-blue-500 text-gray-900 placeholder-gray-400"
               />
             </div>
 
@@ -239,8 +309,9 @@ function RegistrationForm({ onSuccess }) {
                 name="minAffectedInstances"
                 value={incidentForm.minAffectedInstances}
                 onChange={handleIncidentChange}
+                placeholder="1"
                 min="1"
-                className="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-blue-500 focus:border-blue-500"
+                className="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-blue-500 focus:border-blue-500 text-gray-900 placeholder-gray-400"
               />
             </div>
 
@@ -251,9 +322,10 @@ function RegistrationForm({ onSuccess }) {
                 name="sampleSize"
                 value={incidentForm.sampleSize}
                 onChange={handleIncidentChange}
+                placeholder="5"
                 min="1"
                 max="100"
-                className="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-blue-500 focus:border-blue-500"
+                className="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-blue-500 focus:border-blue-500 text-gray-900 placeholder-gray-400"
               />
             </div>
 
@@ -282,9 +354,10 @@ function RegistrationForm({ onSuccess }) {
                 name="percent"
                 value={incidentForm.percent}
                 onChange={handleIncidentChange}
+                placeholder={incidentForm.incidentType === 'latency' ? '95' : '5'}
                 min="0"
                 max="100"
-                className="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-blue-500 focus:border-blue-500"
+                className="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-blue-500 focus:border-blue-500 text-gray-900 placeholder-gray-400"
               />
             </div>
           </div>
@@ -300,8 +373,9 @@ function RegistrationForm({ onSuccess }) {
                   name="latencyThreshold"
                   value={incidentForm.latencyThreshold}
                   onChange={handleIncidentChange}
+                  placeholder="1000"
                   min="0"
-                  className="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-blue-500 focus:border-blue-500"
+                  className="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-blue-500 focus:border-blue-500 text-gray-900 placeholder-gray-400"
                 />
               </div>
             </div>
@@ -318,8 +392,8 @@ function RegistrationForm({ onSuccess }) {
                   name="badResponseCodes"
                   value={incidentForm.badResponseCodes}
                   onChange={handleIncidentChange}
-                  placeholder="500,502,503"
-                  className="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-blue-500 focus:border-blue-500"
+                  placeholder="500-599,404"
+                  className="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-blue-500 focus:border-blue-500 text-gray-900 placeholder-gray-400"
                 />
               </div>
             </div>
@@ -341,6 +415,35 @@ function RegistrationForm({ onSuccess }) {
         className="w-full bg-blue-600 text-white px-4 py-2 rounded hover:bg-blue-700 disabled:bg-gray-400"
       >
         {loading ? 'Registering...' : 'Register'}
+      </button>
+
+      <button
+        type="button"
+        onClick={() => {
+          setFormData({
+            serviceDiscoveryUrl: '',
+            alertEndpoint: '',
+            probingFrequency: '',
+            incidentCooldown: '',
+            timeoutThreshold: '',
+            incidentSpecs: []
+          });
+          setIncidentForm({
+            name: '',
+            severity: '',
+            minAffectedInstances: '',
+            incidentType: 'latency',
+            sampleSize: '',
+            percent: '',
+            latencyThreshold: '',
+            badResponseCodes: ''
+          });
+          setError('');
+          setSuccess('');
+        }}
+        className="w-full bg-gray-400 text-white px-4 py-2 rounded hover:bg-gray-500"
+      >
+        Clear Form
       </button>
     </form>
   );

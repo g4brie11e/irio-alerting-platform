@@ -12,6 +12,45 @@ def gen_relevant_rounds(incidents, last_round, probing_freq_s):
     # Get all relevant rounds in descending order
     return list(reversed([first_round + r * probing_freq_s for r in range(0, max_lookback)]))
 
+# Helper: build a matcher for HTTP status codes from a comma-separated list
+# Elements can be single codes (e.g., "500") or ranges "from-to" (e.g., "500-599").
+def _build_code_matcher(codes_str):
+    singles = set()
+    ranges = []
+    if not codes_str:
+        return lambda code: False
+
+    for token in codes_str.split(','):
+        t = token.strip()
+        if not t:
+            continue
+        if '-' in t:
+            parts = t.split('-', 1)
+            try:
+                start = int(parts[0].strip())
+                end = int(parts[1].strip())
+                lo, hi = (start, end) if start <= end else (end, start)
+                ranges.append((lo, hi))
+            except ValueError:
+                # Ignore invalid range tokens
+                continue
+        else:
+            try:
+                singles.add(int(t))
+            except ValueError:
+                # Ignore invalid single code tokens
+                continue
+
+    def matcher(code):
+        if code in singles:
+            return True
+        for lo, hi in ranges:
+            if lo <= code <= hi:
+                return True
+        return False
+
+    return matcher
+
 # Check if the provided data satisfies the given incident specs.
 def is_triggered(incident, sample_data, relevant_rounds, last_round):
 
@@ -37,10 +76,13 @@ def is_triggered(incident, sample_data, relevant_rounds, last_round):
     elif incident['incident_type'] == 'bad_codes':
         # Check bad response codes percentage across sample
         # Note: -1 is always treated as a bad code (connection/DNS errors)
-        bad_codes = [int(c.strip()) for c in incident['bad_response_codes'].split(',')] if incident['bad_response_codes'] else []
-        bad_count = sum(1 for d in sample_data if not d['timeout'] and (d['response_code'] in bad_codes or d['response_code'] == -1))
+        code_matcher = _build_code_matcher(incident.get('bad_response_codes'))
+        bad_count = sum(
+            1
+            for d in sample_data
+            if not d['timeout'] and (d['response_code'] == -1 or code_matcher(d['response_code']))
+        )
         total_count = len(relevant_rounds)
-        print(f'bad_codes: {bad_codes}, bad_count: {bad_count}, total_count: {total_count}, incident_percent: {incident['percent']}')
         
         if total_count > 0:
             bad_percent = (bad_count / total_count) * 100

@@ -129,12 +129,7 @@ def register():
 def get_user_health(user_id):
     """Evaluate and return the current health status for a user"""
     try:
-        print('evaluating incidents...')
-        try:
-            triggered_incidents = evaluate_incidents(user_id)
-        except Exception as e:
-            print(f'errorrrrr! {e}')
-        print('evaluated!')
+        triggered_incidents = evaluate_incidents(user_id)
         if not triggered_incidents:
             return jsonify({
                 'healthy': True,
@@ -144,7 +139,7 @@ def get_user_health(user_id):
         # Find the highest severity level
         max_severity = max(inc['severity'] for inc in triggered_incidents)
         most_severe_incidents = [inc for inc in triggered_incidents if inc['severity'] == max_severity]
-        print('unhealthy...')
+
         return jsonify({
             'healthy': False,
             'incidents': most_severe_incidents
