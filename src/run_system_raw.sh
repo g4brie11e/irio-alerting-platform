@@ -49,7 +49,7 @@ fi
 export PYTHONUNBUFFERED=1
 
 # Step 1: Start Pub/Sub Emulator
-echo -e "${GREEN}[1/7]${NC} Starting Pub/Sub emulator..."
+echo -e "${GREEN}[1/8]${NC} Starting Pub/Sub emulator..."
 cd backend/utils
 python3 manage_pubsub.py start
 if [ $? -ne 0 ]; then
@@ -60,7 +60,7 @@ cd ../..
 
 # Step 2: Initialize/Clear Database
 if [ "$CLEAN_RUN" = true ]; then
-    echo -e "\n${GREEN}[2/7]${NC} Clearing database (clean run)..."
+    echo -e "\n${GREEN}[2/8]${NC} Clearing database (clean run)..."
     cd backend/utils
     python3 purge_db.py
     if [ $? -ne 0 ]; then
@@ -74,7 +74,7 @@ if [ "$CLEAN_RUN" = true ]; then
     fi
     cd ../..
 else
-    echo -e "\n${GREEN}[2/7]${NC} Initializing database..."
+    echo -e "\n${GREEN}[2/8]${NC} Initializing database..."
     cd backend/utils
     python3 init_db.py
     if [ $? -ne 0 ]; then
@@ -89,22 +89,22 @@ if [ "$GENERATE_DATA" = true ]; then
     read -p "$(echo -e ${YELLOW}Generate sample data? [y/N]: ${NC})" -n 1 -r
     echo
     if [[ $REPLY =~ ^[Yy]$ ]]; then
-        echo -e "${GREEN}[3/7]${NC} Generating sample data..."
+        echo -e "${GREEN}[3/8]${NC} Generating sample data..."
         cd backend/utils
         python3 generate_sample_data.py
         cd ../..
     else
-        echo -e "${YELLOW}[3/7]${NC} Skipping sample data generation"
+        echo -e "${YELLOW}[3/8]${NC} Skipping sample data generation"
     fi
 else
-    echo -e "${YELLOW}[3/7]${NC} Skipping sample data generation${NC}"
+    echo -e "${YELLOW}[3/8]${NC} Skipping sample data generation${NC}"
 fi
 
 # Create logs directory
 mkdir -p logs
 
 # Step 4: Start Web Server
-echo -e "\n${GREEN}[4/7]${NC} Starting Web Server (Flask)..."
+echo -e "\n${GREEN}[4/8]${NC} Starting Web Server (Flask)..."
 cd backend/web-server
 python3 app.py > ../../logs/web-server.log 2>&1 &
 WEB_PID=$!
@@ -114,7 +114,7 @@ cd ../..
 sleep 2
 
 # Step 5: Start Scheduler
-echo -e "\n${GREEN}[5/7]${NC} Starting Local Scheduler..."
+echo -e "\n${GREEN}[5/8]${NC} Starting Local Scheduler..."
 cd backend/utils
 python3 scheduler_local.py --interval 1 > ../../logs/scheduler.log 2>&1 &
 SCHEDULER_PID=$!
@@ -124,7 +124,7 @@ cd ../..
 sleep 2
 
 # Step 6: Start Selector
-echo -e "\n${GREEN}[6/7]${NC} Starting Selector (Async)..."
+echo -e "\n${GREEN}[6/8]${NC} Starting Selector (Async)..."
 cd backend/selector
 python3 selector_async.py --subscription selector-sub > ../../logs/selector.log 2>&1 &
 SELECTOR_PID=$!
@@ -134,7 +134,7 @@ cd ../..
 sleep 2
 
 # Step 7: Start Prober
-echo -e "\n${GREEN}[7/7]${NC} Starting Prober (Async)..."
+echo -e "\n${GREEN}[7/8]${NC} Starting Prober (Async)..."
 cd backend/prober
 python3 prober_async.py --subscription prober-sub > ../../logs/prober.log 2>&1 &
 PROBER_PID=$!

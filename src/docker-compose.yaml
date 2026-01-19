@@ -1,0 +1,85 @@
+version: '3.8'
+
+services:
+  selector:
+    image: alerting-selector:latest
+    container_name: alerting-selector
+    network_mode: host
+    volumes:
+      # Mount .env file (not baked into image)
+      - ./backend/.env:/app/.env:ro
+      # Mount Google credentials
+      - ~/.config/gcloud:/root/.config/gcloud:ro
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import sys; sys.exit(0)"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  prober:
+    image: alerting-prober:latest
+    network_mode: host
+    volumes:
+      - ./backend/.env:/app/.env:ro
+      - ~/.config/gcloud:/root/.config/gcloud:ro
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import sys; sys.exit(0)"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+    deploy:
+      replicas: 3
+
+  alerter:
+    image: alerting-alerter:latest
+    network_mode: host
+    volumes:
+      - ./backend/.env:/app/.env:ro
+      - ~/.config/gcloud:/root/.config/gcloud:ro
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import sys; sys.exit(0)"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+    deploy:
+      replicas: 2
+
+  web-server:
+    image: alerting-web-server:latest
+    container_name: alerting-web-server
+    network_mode: host
+    volumes:
+      - ./backend/.env:/app/.env:ro
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import requests; requests.get('http://localhost:5000/health', timeout=2)"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 15s
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"

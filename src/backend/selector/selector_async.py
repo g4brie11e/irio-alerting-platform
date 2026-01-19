@@ -93,21 +93,24 @@ async def process_tick(pool: asyncpg.Pool, publisher: pubsub_v1.PublisherClient,
     """
     Process a single tick message asynchronously.
     """
-    # Increment round
-    new_round = await get_last_round_and_increment(pool)
+    try:
+        # Increment round
+        new_round = await get_last_round_and_increment(pool)
+        
+        # Get users to probe
+        users = await get_users_to_probe(pool, new_round)
+        
+        # Publish prober jobs for each user's endpoints
+        total_jobs = 0
+        for user_id, _freq in users:
+            endpoints = await get_endpoints_for_user(pool, user_id)
+            publish_prober_jobs(publisher, prober_topic_path, new_round, user_id, endpoints)
+            total_jobs += len(endpoints)
+        
+        logger.info("round_completed", round_id=new_round, total_jobs=total_jobs, users_count=len(users))
     
-    # Get users to probe
-    users = await get_users_to_probe(pool, new_round)
-    
-    # Publish prober jobs for each user's endpoints
-    total_jobs = 0
-    for user_id, _freq in users:
-        endpoints = await get_endpoints_for_user(pool, user_id)
-        publish_prober_jobs(publisher, prober_topic_path, new_round, user_id, endpoints)
-        total_jobs += len(endpoints)
-    
-    logger.info("round_completed", round_id=new_round, total_jobs=total_jobs, users_count=len(users))
-
+    except Exception as e:
+        logger.error("process_tick_error", error=str(e))
 
 def run_selector(subscription_name: str):
     """
@@ -155,9 +158,9 @@ def run_selector(subscription_name: str):
     logger.info("selector_started")
 
     try:
-        # Run event loop in separate thread
+        # Run event loop in separate thread (non-daemon so it survives main thread)
         import threading
-        loop_thread = threading.Thread(target=loop.run_forever, daemon=True)
+        loop_thread = threading.Thread(target=loop.run_forever, daemon=False)
         loop_thread.start()
         
         # Wait for subscriber
@@ -166,7 +169,9 @@ def run_selector(subscription_name: str):
         streaming_pull_future.cancel()
         logger.info("selector_stopping")
     finally:
-        # Cleanup
+        # Cleanup: stop the loop gracefully
+        loop.call_soon_threadsafe(loop.stop)
+        loop_thread.join(timeout=5)
         loop.run_until_complete(pool.close())
         loop.close()
 

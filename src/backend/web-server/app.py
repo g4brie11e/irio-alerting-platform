@@ -23,9 +23,10 @@ CORS(app)
 # Configuration constants
 MAX_TIMEOUT_S = 60  # Maximum timeout threshold allowed (in seconds)
 
-@app.route('/', methods=['GET'])
-def index():
-    return render_template('index.html')
+
+@app.route('/health', methods=['GET'])
+def health():
+    return jsonify({'status': 'ok'}), 200
 
 @app.route('/api/register', methods=['POST'])
 def register():

@@ -6,41 +6,62 @@ A distributed alerting platform that monitors health endpoints across services a
 
 ### Prerequisites
 - PostgreSQL with an `alerting_platform` database
-- Google Cloud Pub/Sub Emulator (already installed and running)
+- Google Cloud Pub/Sub Emulator
 - Python 3.8+
 - Node.js 16+ and npm
+- Docker and Docker Compose
 
-### Setup
+### Setup & Run (Docker)
 
-1. **Install Python dependencies:**
+1. **Build all Docker images:**
    ```bash
-   cd backend
-   pip install -r requirements.txt
+   cd src
+   ./compile_all.sh
    ```
 
-2. **Set up the database:**
+2. **Start the entire platform:**
    ```bash
-   cd backend/utils
-   python3 init_db.py
+   ./run_system_docker.sh
    ```
+   
+   This starts:
+   - Pub/Sub emulator
+   - Database initialization
+   - Docker containers (selector, prober×3, alerter×2, web-server)
+   - Local scheduler (publishes tick messages)
+   - Frontend React dev server
 
-3. **Start the Flask backend:**
-   ```bash
-   cd backend/web-server
-   export PUBSUB_EMULATOR_HOST=localhost:8085
-   python3 app.py
-   ```
-   The backend will run on `http://localhost:5000`
+3. **Access the platform:**
+   - Web UI: http://localhost:3000 (React frontend)
+   - Backend API: http://localhost:5000 (Flask backend)
+   - View logs: `docker-compose logs -f`
 
-4. **Install frontend dependencies and start React app:**
-   ```bash
-   cd frontend
-   npm install
-   npm start
-   ```
-   The frontend will run on `http://localhost:3000`
+4. **Register users** on the web UI and start monitoring!
 
-5. **Open your browser** to `http://localhost:3000` and start registering users!
+### Stopping
+
+- Stop containers and backend (keep frontend + emulator):
+  ```bash
+  ./stop_system_docker.sh
+  ```
+
+- Full stop (also stop frontend dev server):
+  ```bash
+  ./stop_system_docker.sh --full
+  ```
+
+- Keep emulator running:
+  ```bash
+  ./stop_system_docker.sh --keep-emulator
+  ```
+
+### Clean slate (reset all data)
+
+```bash
+./run_system_docker.sh --clean
+```
+
+This drops all database tables and recreates Pub/Sub topics.
 
 ## User perspective
 The users of the product register to the alerting platform by specifying the following configuration:
@@ -130,7 +151,11 @@ For internal data:
 ### Pubsub
 The pubsub service contains a topic for every type of subscriber. The subscribers are described in the following section.
 
-For local development, manage the emulator and topics via:
+For local development, the pubsub emulator is automatically managed by
+the `run_system_docker.sh` and `stop_system_docker.sh` scripts.
+
+#### Manual management
+You can also manually manage the emulator and topics via:
 
 - Start emulator and create topics:
 
@@ -169,6 +194,9 @@ Config is loaded from `backend/.env`:
 - `PUBSUB_PROJECT_ID`
 
 ### Subscribers
+All subscribers are written in asynchronous code and therefore may process
+many concurrent messages received from the pubsub service (this is crucial
+because processing of messages may last up to a few seconds).
 
 #### Selector
 Selector waits for scheduled tick messages and upon receiving does the following:
@@ -214,7 +242,11 @@ Alerter waits for `(round, user_id, incident_id)` messages and upon receiving do
 ### Scheduler
 The scheduler simply publishes periodic tick messages to the Selector's topic (every second).
 
-For local development, use the lightweight Python scheduler script:
+For local development, the scheduler Python script is automatically managed
+by the `run_system_docker.sh` and `stop_system_docker.sh` scripts.
+
+#### Manual management
+You can also manually use the lightweight Python scheduler script:
 
 - Start the Pub/Sub emulator and create topics:
 
@@ -276,6 +308,13 @@ There are some standard assumptions about which HTTP codes are good and what lat
 
 All information is refreshed automatically each second without reloading the site.
 
+### Logs
+All logs from containerized modules (all subscribers + web server) are structured
+(with `structlog` python library).
+
+Logs from the frontend and the scheduler script are stored in the `logs` directory
+and are not structured.
+
 ## Administration details
 
 ### Configurations
@@ -285,22 +324,99 @@ Secrets are stored separately.
 
 The pubsub emulator credentials are assumed to be in the `$HOME/.config/gcloud/application_default_credentials.json` file.
 
-### Containerization
-The `compile-all.py` script compiles all docker images used in the system.
+### Containerization & Docker Workflow
 
-### Local startup
-The `startup-platform-local.py [--clean]` script loads the configuration and secrets, starts the pubsub emulator, and logs in to the local postgres instance.
+The platform is fully containerized using Docker. All backend modules (selector, prober, alerter, web-server) run in isolated containers orchestrated by `docker-compose`.
 
-If the flag `--clean` is specified, all tables related to the alerting platform are dropped, and all topics on pubsub related to the platform are deleted.
+#### Building Docker Images
 
-If some necessary table is not present, that table is properly created and initialized (`Rounds` starts with one entry of round ID equal to `0`).
+To build all Docker images:
 
-If some necessary topic is not present on the pubsub emulator, it is created.
+```bash
+./compile_all.sh
+```
 
-Then, all of the system's docker images are run (in their respective numbers) and a message is written to the console containing the address of the running web server.
+This script:
+- Builds images for selector, prober, alerter, and web-server
+- Tags them as `alerting-selector:latest`, `alerting-prober:latest`, etc.
+- Cleans up dangling images to avoid clutter in your Docker repository
 
-### Cleanup utility
-The `utils/purge_db.py` simply removes all data related to the platform from the local postgres instance.
+Each image includes:
+- The module's Python code
+- The shared `backend/share` module (as a sibling directory)
+- All Python dependencies from `requirements.txt`
+- Unbuffered output for real-time structured logging
 
-### Data generator
-The `utils/generate_sample_data.py` generates some users and a reasonably large portion of probing data for them, and inserts that data to the local postgres instance (making sure all mentioned rounds are stored in the `Rounds` table as well). It also prints all generated user IDs and number of generated probing records for each of them to the console.
+#### Running the Platform (Docker)
+
+To start the entire platform with Docker containers:
+
+```bash
+./run_system_docker.sh
+```
+
+This script:
+1. Starts the Pub/Sub emulator (if not running)
+2. Recreates Pub/Sub topics (if using `--clean`)
+3. Initializes the database (creates tables, purges data if `--clean`)
+4. Starts the local scheduler (publishes tick messages)
+5. Launches all Docker containers via `docker-compose`
+6. Starts the frontend React dev server (port 3000)
+
+**With clean slate (reset all data):**
+```bash
+./run_system_docker.sh --clean
+```
+
+**Monitoring the system:**
+```bash
+docker-compose ps                    # View container status
+docker-compose logs -f               # Tail all container logs
+docker-compose logs -f selector      # Tail specific service
+```
+
+#### Stopping the Platform (Docker)
+
+Default behavior stops containers, scheduler, and the Pub/Sub emulator, but leaves the frontend running:
+
+```bash
+./stop_system_docker.sh
+```
+
+Options:
+- Keep emulator running:
+    ```bash
+    ./stop_system_docker.sh --keep-emulator
+    ```
+- Full stop (also stop the frontend dev server):
+    ```bash
+    ./stop_system_docker.sh --full
+    ```
+    The script stops the React dev server gracefully using the stored process group (PGID).
+
+#### Docker Compose Configuration
+
+The `docker-compose.yaml` file defines:
+- **Services**: selector, prober (3 replicas), alerter (2 replicas), web-server
+- **Networking**: `network_mode: host` for direct localhost access to Postgres and Pub/Sub
+- **Volumes**: Mounted `.env` file and Google Cloud credentials (not baked into images)
+- **Health Checks**: Periodic checks ensure containers are responsive
+- **Logging**: JSON file driver with automatic rotation (10MB max per file)
+- **Restart Policy**: `unless-stopped` (auto-restart on crash)
+
+##### Environment & Credentials
+
+The `.env` file is mounted as a read-only volume into each container at runtime (not baked into images for security). Update `backend/.env` to configure:
+- `DB_*` — Postgres connection details
+- `PUBSUB_EMULATOR_HOST` — Pub/Sub emulator address
+- `PUBSUB_PROJECT_ID` — Google Cloud project ID
+
+Google Cloud credentials are mounted from `~/.config/gcloud/application_default_credentials.json`.
+
+### Utility Scripts
+
+#### Data Cleanup
+The `utils/purge_db.py` script removes all data related to the platform from the local postgres instance.
+
+#### Data Generator
+The `utils/generate_sample_data.py` script generates some users and a reasonably large portion of probing data for them, and inserts that data to the local postgres instance (making sure all mentioned rounds are stored in the `Rounds` table as well). It also prints all generated user IDs and number of generated probing records for each of them to the console.

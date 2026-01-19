@@ -311,9 +311,9 @@ def run_alerter(subscription_name: str):
     logger.info("alerter_started")
 
     try:
-        # Run event loop in separate thread
+        # Run event loop in separate thread (non-daemon so it survives main thread)
         import threading
-        loop_thread = threading.Thread(target=loop.run_forever, daemon=True)
+        loop_thread = threading.Thread(target=loop.run_forever, daemon=False)
         loop_thread.start()
         
         # Wait for subscriber
@@ -326,8 +326,11 @@ def run_alerter(subscription_name: str):
         logger.error("alerter_error", error=str(e))
         sys.exit(1)
     finally:
-        # Cleanup
+        # Cleanup: stop the loop gracefully
+        loop.call_soon_threadsafe(loop.stop)
+        loop_thread.join(timeout=5)
         loop.run_until_complete(session.close())
+        loop.close()
         loop.close()
 
 
