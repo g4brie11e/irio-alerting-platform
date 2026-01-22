@@ -1,6 +1,6 @@
 #!/bin/bash
 # End-to-End Test Script for Alerting Platform
-# Test cases:
+# Steps:
 # Start platform with --clean flag
 # Add users with incidents
 # Introduce incidents
@@ -8,8 +8,13 @@
 
 set -e
 
+# Assumption: the script is called from its location.
+if [[ "$PWD" != *"/irio-alerting-platform" ]]; then
+    echo "Error: the script must be called from the */irio-alerting-platform directory" 
+    exit 1
+fi
+
 # Configuration
-PLATFORM_DIR="/home/ciesla/Téléchargements/irio-alerting-platform/src"
 SUT_URL="http://localhost:5001"
 API_URL="http://localhost:5000"
 WEB_URL="http://localhost:3000"
@@ -25,8 +30,8 @@ NC='\033[0m' # No Color
 USER_CONFIG='{
   "serviceDiscoveryUrl": "http://localhost:5001/service-discovery",
   "alertEndpoint": "http://localhost:5001/alert",
-  "probingFrequency": 5,
-  "incidentCooldown": 30,
+  "probingFrequency": 3,
+  "incidentCooldown": 12,
   "timeoutThreshold": 10,
   "incidentSpecs": [
     {
@@ -45,7 +50,7 @@ USER_CONFIG='{
       "minAffectedInstances": 1,
       "sampleSize": 3,
       "percent": 50,
-      "badResponseCodes": [500, 503]
+      "badResponseCodes": "500,503"
     }
   ]
 }'
@@ -88,10 +93,10 @@ function wait_for_service() {
     return 1
 }
 
-function test_case_start_platform() {
-    log " TEST CASE : Starting platform with --clean flag "
+function step_a_start_platform() {
+    log " STEP : Starting platform with --clean flag "
 
-    cd "$PLATFORM_DIR"
+    cd src
 
     # Start platform with clean flag
     log "Starting platform with --clean flag"
@@ -102,20 +107,22 @@ function test_case_start_platform() {
     wait_for_service "$WEB_URL" "Frontend"
 
     success "Platform started successfully"
+
+    cd ..
 }
 
-function test_case_add_users() {
-    log " TEST CASE : Adding users with incidents "
+function step_b_add_users() {
+    log " STEP : Adding users with incidents "
 
     # Start SUT server first
     log "Starting SUT server"
-    cd "$PLATFORM_DIR/backend"
-    source venv/bin/activate
-    nohup python3 ../sut/sut_server.py > /dev/null 2>&1 &
-    SUT_PID=$!
-    echo $SUT_PID > ../../../.sut.pid
-    cd "$PLATFORM_DIR"
+    
+    cd src/backend
 
+    PYTHONUNBUFFERED=1 nohup python3 ../sut/sut_server.py > ../logs/sut.log 2>&1 &
+    SUT_PID=$!
+    echo $SUT_PID > ../.sut.pid
+    
     wait_for_service "$SUT_URL/health" "SUT Server"
 
     # Register user via API
@@ -134,10 +141,15 @@ function test_case_add_users() {
 
     success "User registered successfully with ID: $USER_ID"
     echo "$USER_ID" > .test_user_id
+
+    log "User config:"
+    log "$USER_CONFIG"
+
+    cd ../..
 }
 
-function test_case_introduce_incidents() {
-    log " TEST CASE : Introducing incidents "
+function step_introduce_incidents() {
+    log " STEP : Introducing incidents"
 
     # Wait for some probing rounds to establish baseline
     log "Waiting for baseline probing data (15 seconds)"
@@ -149,31 +161,82 @@ function test_case_introduce_incidents() {
         -H "Content-Type: application/json" \
         -d '{"delay": 2.0}' > /dev/null
 
-    success "High latency incident introduced"
+    success "High latency introduced"
+
+    log "Waiting for incident to take place..."
+    sleep 9
+
+    # Check if latency incident occured
+    alert_no=$(cat src/logs/sut.log | grep "\[ALERT RECEIVED\]" | wc -l)
+    latency_no=$(cat src/logs/sut.log | grep "Incident: High Latency" | wc -l)
+    if [[ $alert_no != 1 ]]; then
+        error "Incorrect number of total received alerts. Expected: 1, Received: $alert_no"
+    elif [[ $latency_no != 1 ]]; then
+        error "Expected to receive latency alert but received another"
+    else
+        success "Successfully received alert"
+    fi
 
     # Wait a bit then introduce service errors
-    sleep 10
     log "Introducing service errors (503) on endpoint 1"
     curl -s -X PUT "$SUT_URL/admin/endpoints/1" \
         -H "Content-Type: application/json" \
         -d '{"error_code": 503}' > /dev/null
 
-    success "Service error incident introduced"
+    success "Service error introduced"
+
+    log "Waiting for incident to take place..."
+    sleep 7
+
+    # Check if bad-codes incident occured
+    alert_no=$(cat src/logs/sut.log | grep "\[ALERT RECEIVED\]" | wc -l)
+    bad_codes_no=$(cat src/logs/sut.log | grep "Incident: Service Errors" | wc -l)
+    if [[ $alert_no != 2 ]]; then
+        error "Incorrect number of total received alerts. Expected: 2, Received: $alert_no"
+    elif [[ $bad_codes_no != 1 ]]; then
+        error "Expected to receive bad codes alert but received another"
+    else
+        success "Successfully received alert"
+    fi
+
+    # Phase out service error and wait for cooldown
+    log "Phasing out service errors on endpoint 1"
+    curl -s -X PUT "$SUT_URL/admin/endpoints/1" \
+        -H "Content-Type: application/json" \
+        -d '{"error_code": 200}' > /dev/null
+    
+    success "Service errors phased out"
+
+    log "Waiting for cooldown..."
+    sleep 15
+
+    # Check if previous incident came back
+    alert_no=$(cat src/logs/sut.log | grep "\[ALERT RECEIVED\]" | wc -l)
+    latency_no=$(cat src/logs/sut.log | grep "Incident: High Latency" | wc -l)
+    if [[ $alert_no != 3 ]]; then
+        error "Incorrect number of total received alerts. Expected: 3, Received: $alert_no"
+    elif [[ $latency_no != 2 ]]; then
+        error "Expected to receive latency alert but received another"
+    else
+        success "Successfully received alert"
+    fi
+
+    success "Previous incident received after cooldown"
 }
 
-function test_case_shutdown_platform() {
-    log "TEST CASE : Shutting down platform"
+function step_shutdown_platform() {
+    log "STEP : Shutting down platform"
 
-    cd "$PLATFORM_DIR"
+    cd src
 
     # Stop SUT server
-    if [ -f ../../../.sut.pid ]; then
-        SUT_PID=$(cat ../../../.sut.pid)
+    if [ -f .sut.pid ]; then
+        SUT_PID=$(cat .sut.pid)
         if kill -0 "$SUT_PID" 2>/dev/null; then
             log "Stopping SUT server"
             kill "$SUT_PID" || true
         fi
-        rm -f ../../../.sut.pid
+        rm -f .sut.pid
     fi
 
     # Stop platform
@@ -181,11 +244,23 @@ function test_case_shutdown_platform() {
     ./stop_system_docker.sh --full
 
     success "Platform shut down successfully"
+
+    cd ..
 }
 
 function cleanup() {
+    log "Dumping platform logs to src/logs/docker-logs.log"
+    cd src
+    docker-compose logs >logs/docker-logs.log
+    cd ..
+
+    step_shutdown_platform
+    echo
+
     log "Cleaning up test artifacts"
+    cd src/backend
     rm -f .test_user_id
+    cd ../..
     success "Cleanup completed"
 }
 
@@ -196,17 +271,14 @@ function main() {
     # Trap to ensure cleanup on exit
     trap cleanup EXIT
 
-    # Run all test cases
-    test_case_a_start_platform
+    # Run all steps
+    step_a_start_platform
     echo
 
-    test_case_b_add_users
+    step_b_add_users
     echo
 
-    test_case_introduce_incidents
-    echo
-
-    test_case_shutdown_platform
+    step_introduce_incidents
     echo
 
     log "End-to-End Test Suite completed!"
