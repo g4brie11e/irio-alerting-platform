@@ -6,7 +6,7 @@ Large assignment for the IRIO (Distributed Computing Infrastructure Engineering)
 
 ## Links
 
-- [current design doc](./docs/design-doc.md)
+- [current design doc](./COMPLETE_DESIGN_DOCUMENT.md)
 - [how to commit](./docs/how-to-commit.md)
 - [archive & discussions](./archive/list-of-contents.md)
 
