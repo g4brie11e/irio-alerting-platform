@@ -174,6 +174,7 @@ async def process_probe_job(pool: asyncpg.Pool, session: aiohttp.ClientSession,
         await record_timeseries(pool, round_id, user_id, endpoint_url, probe_result)
     except Exception as e:
         logger.error("timeseries_record_failed", error=str(e), round_id=round_id, user_id=str(user_id))
+        return
 
     # Log result
     if probe_result['timeout']:
@@ -184,15 +185,21 @@ async def process_probe_job(pool: asyncpg.Pool, session: aiohttp.ClientSession,
         logger.info("probe_result", result="success", status_code=probe_result['response_code'], latency_ms=probe_result['latency_ms'], round_id=round_id, user_id=str(user_id), endpoint=endpoint_url)
     
     # Evaluate incidents for this user
-    incidents = await evaluate_incidents_async(pool, user_id)
+    try:
+        incidents = await evaluate_incidents_async(pool, user_id)
+    except Exception as e:
+        logger.error("evaluate_incidents_failed", error=str(e), round_id=round_id, user_id=str(user_id))
+        return
     
     # Publish alert jobs only for highest-severity incidents
     if incidents:
-        highest_severity_incidents = filter_highest_severity_incidents(incidents)
-        logger.info("incidents_detected", total=len(incidents), highest_severity=len(highest_severity_incidents), round_id=round_id, user_id=str(user_id), endpoint=endpoint_url)
-        for inc in highest_severity_incidents:
-            publish_alert_job(publisher, alerter_topic_path, round_id, user_id, inc['id'])
-
+        try:
+            highest_severity_incidents = filter_highest_severity_incidents(incidents)
+            logger.info("incidents_detected", total=len(incidents), highest_severity=len(highest_severity_incidents), round_id=round_id, user_id=str(user_id), endpoint=endpoint_url)
+            for inc in highest_severity_incidents:
+                publish_alert_job(publisher, alerter_topic_path, round_id, user_id, inc['id'])
+        except Exception as e:
+            logger.error("posting_incidents_failed", error=str(e), round_id=round_id, user_id=str(user_id))
 
 def run_prober(subscription_name: str):
     """
