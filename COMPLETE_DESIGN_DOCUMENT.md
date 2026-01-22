@@ -10,7 +10,7 @@
 - **Product Type**: SaaS (Software as a Service)
 - **Monitoring Type**: Blackbox HTTP service monitoring
 - **Data Monitored**: HTTP response codes (availability) and latency distribution
-- **Alert Mechanism**: HTTP POST requests to user-defined endpoints
+- **Alert Mechanism**: HTTP GET requests to user-defined endpoints
 - **Scalability**: Designed to scale within one cluster
 - **Logging**: Structured logs for all contact attempts and admin responses
 
@@ -36,23 +36,23 @@ For this SaaS alerting platform, blackbox monitoring was chosen because it provi
 ### High-Level Architecture
 
 ```
+┌─────────────────┐    ┌─────────────────┐    
+│   Web Frontend  │    │   Backend API   │    
+│     (React)     │◄──►│     (Flask)     │
+│                 │    │                 │    
+└─────────────────┘    └─────────────────┘◄──►┌─────────────────┐
+                                 │            │     Database    │
+                                 ▼            │  (PostgreSQL)   │
+┌─────────────────┐    ┌─────────────────┐◄──►│                 │
+│  Message Queue  │    │  Distributed    │    └─────────────────┘
+│   (Pub/Sub)     │◄──►│   Components    │
+│                 │    │  (Docker)       │
+└─────────────────┘    └─────────────────┘
+         ▲                      │         
+         |                      ▼         
 ┌─────────────────┐    ┌─────────────────┐    ┌─────────────────┐
-│   Web Frontend  │    │   Backend API   │    │     Database    │
-│     (React)     │◄──►│     (Flask)     │◄──►│  (PostgreSQL)   │
-│                 │    │                 │    │                 │
-└─────────────────┘    └─────────────────┘    └─────────────────┘
-         │                       │                       │
-         ▼                       ▼                       ▼
-┌─────────────────┐    ┌─────────────────┐    ┌─────────────────┐
-│  Message Queue  │    │  Distributed    │    │   Scheduler     │
-│   (Pub/Sub)     │◄──►│   Components    │◄──►│   (Local)       │
-│                 │    │  (Docker)       │    │                 │
-└─────────────────┘    └─────────────────┘    └─────────────────┘
-                                                       │
-                                                       ▼
-┌─────────────────┐    ┌─────────────────┐    ┌─────────────────┐
-│   User Services │    │   SUT Server    │    │   Alert Logs    │
-│   (HTTP APIs)   │◄──►│   (Testing)     │    │   (Structured)  │
+│   Scheduler     │    │   User Services │    │   SUT Server    │
+│   (Local)       │    │   (HTTP APIs)   │◄──►│   (Testing)     │
 └─────────────────┘    └─────────────────┘    └─────────────────┘
 ```
 
@@ -166,6 +166,7 @@ We focused on ACID compliance to ensure our Alerting Platform remains reliable. 
   - Excellent JSON support for complex incident specifications
   - Robust performance for timeseries data
   - Strong SQL features for analytical queries
+  - Mature, commonly used technology
 
 #### **Message Queue: Google Pub/Sub**
 - **Choice**: Google Cloud Pub/Sub
@@ -190,11 +191,11 @@ We focused on ACID compliance to ensure our Alerting Platform remains reliable. 
   - Managed service reduces operational complexity
 
 #### **Deployment: Docker vs Kubernetes vs Cloud Run**
-- **Choice**: Docker with docker-compose for development
+- **Choice**: Docker with docker-compose for local development
 - **Rationale**:
   - Containerization ensures consistent environments
   - Easy scaling of distributed components
-  - Local development matches production deployment model
+  - Local development matches production deployment model (Cloud Run)
   - docker-compose simplifies multi-service orchestration
 
 ### Development Tools & Libraries
@@ -251,23 +252,7 @@ python-dateutil==2.8.2
 - **Google Cloud SDK**: For Pub/Sub emulator
 
 #### **Development Workflow**
-```bash
-# 1. Database setup
-createdb alerting_platform
-cd src/backend/utils && python3 init_db.py
-
-# 2. Start Pub/Sub emulator
-cd src/backend/utils && python3 manage_pubsub.py start
-
-# 3. Start backend
-cd src/backend && python3 app.py
-
-# 4. Start frontend
-cd src/frontend && npm install && npm start
-
-# 5. Start SUT for testing
-cd src && python3 sut_server.py
-```
+[Quickstart chapter in docs](./src/README.md#quick-start)
 
 ### Production Deployment
 
@@ -277,25 +262,11 @@ cd src && python3 sut_server.py
 - **Message Queue**: Cloud Pub/Sub
 - **Storage**: Cloud Storage (logs)
 
-#### **Containerization Strategy**
-```dockerfile
-# Multi-stage build for optimization
-FROM python:3.11-slim as builder
-COPY requirements.txt .
-RUN pip install --user -r requirements.txt
-
-FROM python:3.11-slim
-COPY --from=builder /root/.local /root/.local
-COPY . .
-EXPOSE 8080
-CMD ["python3", "app.py"]
-```
-
-#### **Scaling Configuration**
-- **Selector**: 1 instance (single point of coordination)
-- **Probers**: 3 fixed instances (development), auto-scale planned for production (min 3, max 10)
-- **Alerters**: 2 fixed instances (development), auto-scale planned for production (min 2, max 5)
-- **Web Server**: 1 instance (development), auto-scale planned for production (min 1, max 3)
+#### **Example Scaling Configuration**
+- **Selector**: 1 instance (development), auto-scale planned for production
+- **Probers**: 3 fixed instances (development), auto-scale planned for production
+- **Alerters**: 2 fixed instances (development), auto-scale planned for production
+- **Web Server**: 1 instance (development), auto-scale planned for production
 
 *Note: Current docker-compose uses fixed replicas for development. Production deployment on Cloud Run would implement horizontal autoscaling based on queue depth and resource usage.*
 
@@ -330,6 +301,7 @@ CREATE TABLE users (
     timeout_threshold_s INTEGER NOT NULL,
     last_alert_severity INTEGER DEFAULT -1,
     last_alert_round INTEGER DEFAULT 0
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
 -- Incident specifications
@@ -341,7 +313,7 @@ CREATE TABLE incidents (
     min_affected_instances INTEGER NOT NULL,
     incident_type TEXT NOT NULL,
     sample_size INTEGER NOT NULL,
-    percent REAL NOT NULL,
+    percent INTEGER NOT NULL,
     latency_threshold_ms INTEGER,
     bad_response_codes TEXT
 );
@@ -349,7 +321,7 @@ CREATE TABLE incidents (
 -- Discovered health endpoints
 CREATE TABLE health_endpoints (
     id SERIAL PRIMARY KEY,
-    user_id UUID REFERENCES users(user_id),
+    user_id UUID NOT NULL REFERENCES users(user_id),
     endpoint_url TEXT NOT NULL
 );
 
@@ -365,17 +337,18 @@ CREATE TABLE timeseries (
     user_id UUID REFERENCES users(user_id),
     endpoint_url TEXT NOT NULL,
     round_id INTEGER REFERENCES rounds(round_id),
-    latency_ms INTEGER,
+    latency_ms INTEGER NOT NULL,
     response_code INTEGER,
-    timeout BOOLEAN DEFAULT FALSE
+    timeout BOOLEAN NOT NULL
 );
 
 -- Alert delivery log
 CREATE TABLE event_log (
     id SERIAL PRIMARY KEY,
-    user_id UUID REFERENCES users(user_id),
+    user_id UUID NOT NULL REFERENCES users(user_id),
     incident_name TEXT NOT NULL,
     severity INTEGER NOT NULL,
+    round_id INTEGER NOT NULL,
     timestamp TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 ```
@@ -447,7 +420,7 @@ Evaluate current health status based on recent probe data.
     {
       "name": "High Latency",
       "severity": 2,
-      "description": "50% of endpoints exceed 1000ms latency"
+      ...
     }
   ]
 }
@@ -505,77 +478,10 @@ Runtime configuration for testing scenarios:
 ## Implementation Details
 
 ### Distributed Component Architecture
-
-#### **Selector Component**
-```python
-# Process tick messages and create probe jobs
-async def process_tick():
-    new_round = await increment_round()
-    users_to_probe = await get_users_for_round(new_round)
-
-    for user_id, freq in users_to_probe:
-        endpoints = await get_user_endpoints(user_id)
-        publish_probe_jobs(new_round, user_id, endpoints)
-```
-
-#### **Prober Components**
-```python
-# Execute HTTP probes and collect metrics
-async def execute_probe(endpoint_url, timeout):
-    start_time = time.time()
-    try:
-        response = await aiohttp.get(endpoint_url, timeout=timeout)
-        latency = int((time.time() - start_time) * 1000)
-        return latency, response.status, False
-    except asyncio.TimeoutError:
-        latency = timeout * 1000
-        return latency, None, True
-```
-
-#### **Alerter Components**
-```python
-# Evaluate incidents and send alerts
-async def evaluate_user_incidents(user_id):
-    recent_data = await get_recent_timeseries(user_id)
-    active_incidents = []
-
-    for incident_spec in user_incidents:
-        if evaluate_incident(incident_spec, recent_data):
-            active_incidents.append(incident_spec)
-
-    return active_incidents
-```
-
-### Incident Detection Logic
-
-#### **Latency-Based Incidents**
-```python
-def evaluate_latency_incident(spec, data):
-    # Filter data for the sample period
-    sample = data[-spec['sample_size']:]
-
-    # Calculate percentile latency
-    latencies = sorted([d['latency_ms'] for d in sample])
-    threshold_index = int(spec['percent'] / 100 * len(latencies))
-    actual_latency = latencies[threshold_index]
-
-    return actual_latency > spec['latency_threshold_ms']
-```
-
-#### **Response Code Incidents**
-```python
-def evaluate_code_incident(spec, data):
-    sample = data[-spec['sample_size']:]
-    bad_codes = set(spec['bad_response_codes'])
-
-    bad_responses = sum(1 for d in sample
-                       if d['response_code'] in bad_codes)
-
-    bad_percentage = (bad_responses / len(sample)) * 100
-    return bad_percentage >= spec['percent']
-```
+[Implementation chapter in docs](./src/README.md#implementation)
 
 ### Asynchronous Processing
+[Async rationale docs](./src/backend/ASYNC_ARCHITECTURE.md)
 
 #### **Why Async/Await?**
 - **Choice**: asyncio for concurrent message processing
@@ -600,6 +506,7 @@ pool = await asyncpg.create_pool(
 ## Testing Strategy
 
 ### System Under Test (SUT) Design
+[SUT docs](./src/SUT_README.md)
 
 #### **SUT Architecture**
 ```python
@@ -626,7 +533,7 @@ class SUTServer:
 
 ### End-to-End Test Suite
 
-#### **Test Case Structure**
+#### **Test Case Structure (overview)**
 ```bash
 # 1. Start platform with clean state
 ./run_system_docker.sh --clean
@@ -658,8 +565,7 @@ curl $SUT_URL/alert  # Check received alerts
 #### **Directory Structure**
 ```
 irio-alerting-platform/
-├── docs/                 # Documentation
-├── src/                  # Source code
+├── src/                  # Source code with docs
 │   ├── backend/         # Flask API and utilities
 │   ├── frontend/        # React application
 │   ├── sut/            # System Under Test
