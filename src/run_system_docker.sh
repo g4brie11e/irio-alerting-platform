@@ -72,7 +72,7 @@ docker-compose ps
 echo ""
 echo "✅ Alerting Platform is running!"
 echo ""
-echo "🌐 Web UI: http://localhost:5000"
+echo "🌐 Web UI: http://localhost:3000"
 echo "📋 View logs: docker-compose logs -f"
 echo "🛑 Stop system: ./stop_system_docker.sh"
 

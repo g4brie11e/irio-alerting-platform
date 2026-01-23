@@ -164,7 +164,7 @@ function step_introduce_incidents() {
     success "High latency introduced"
 
     log "Waiting for incident to take place..."
-    sleep 9
+    sleep 12
 
     # Check if latency incident occured
     alert_no=$(cat src/logs/sut.log | grep "\[ALERT RECEIVED\]" | wc -l)
@@ -186,7 +186,7 @@ function step_introduce_incidents() {
     success "Service error introduced"
 
     log "Waiting for incident to take place..."
-    sleep 7
+    sleep 10
 
     # Check if bad-codes incident occured
     alert_no=$(cat src/logs/sut.log | grep "\[ALERT RECEIVED\]" | wc -l)
@@ -208,7 +208,7 @@ function step_introduce_incidents() {
     success "Service errors phased out"
 
     log "Waiting for cooldown..."
-    sleep 15
+    sleep 16
 
     # Check if previous incident came back
     alert_no=$(cat src/logs/sut.log | grep "\[ALERT RECEIVED\]" | wc -l)
