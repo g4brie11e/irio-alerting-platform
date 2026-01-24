@@ -58,6 +58,9 @@ For this SaaS alerting platform, blackbox monitoring was chosen because it provi
 
 ### Component Breakdown
 
+> Note: the solution strives for high modularity, splitting data/control flow,
+and separating concerns which benefits both maintenance and scalability of the platform.
+
 #### 1. **Frontend (React + Tailwind CSS)**
 - **Purpose**: User interface for registration and monitoring
 - **Technology**: React 18 with functional components and hooks
@@ -636,6 +639,12 @@ def handle_not_found(error):
 - Implement backup and disaster recovery procedures
 
 ---
+
+## Rough pricing estimates
+- avg. CPUs per 100 endpoints: 4,
+- per-second pub/sub traffic per 100 endpoints: ~10kB,
+
+Estimate for servicing ~100'000 health endpoints per second using [Google Cloud Pricing Estimator](https://cloud.google.com/products/calculator?dl=CjhDaVF5TURoak5qSmtaUzFqWkRVekxUUmlNR0l0WW1NMFppMWxNamN6T0RNeE5tRXpPR01RQVE9PRAcGiQ4OEU2Qjg5QS1GRDVCLTQ5MTItODM4Ni1GODQwOTg3QTFGRkQ), including Cloud Run, Pub/Sub, and PostgreSQL: ~60k$ per month.
 
 ## Conclusion
 
