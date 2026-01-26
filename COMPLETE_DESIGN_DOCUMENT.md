@@ -119,6 +119,31 @@ and separating concerns which benefits both maintenance and scalability of the p
   - Alert receiver endpoint
   - Admin API for runtime configuration
 
+### Positive Points of the Design Architecture
+
+The architectural design of the irio-alerting-platform offers several significant advantages that make it a robust and scalable solution for distributed SaaS alerting:
+
+#### **Problems Are Divided (Modular Architecture)**
+The system employs a modular architecture where complex monitoring and alerting problems are divided into specialized, focused components:
+
+- **Selector**: Handles user selection and probe job creation
+- **Prober**: Dedicated to executing HTTP probes and collecting data
+- **Alerter**: Focused on incident evaluation and alert delivery
+
+This separation of concerns means that each component has a single, well-defined responsibility, making the system easier to understand, develop, test, and maintain. When issues arise, they can be isolated to specific components, simplifying debugging and troubleshooting. The modular design also allows different team members to work on different components independently without creating conflicts.
+
+- **Geographic Distribution**: Pub/Sub can be configured to support cross-region replication, enabling the system to serve clients globally with low latency.
+- **High Throughput**: The asynchronous nature of pub/sub allows the system to handle burst traffic and maintain steady-state performance under varying loads.
+
+#### **Relocatable Components to Serve Every Client**
+The containerized, loosely-coupled architecture enables strategic relocation of components to serve clients wherever they are:
+
+- **Regional Deployment**: Components can be deployed in different geographic regions, to reduce network latency and provide more accurate latency measurements.
+- **Client Proximity**: Alert delivery components can be deployed near alert recipients to ensure timely notifications.
+- **Dynamic Relocation**: As client distribution changes, components can be dynamically reallocated to maintain optimal performance across the globe.
+
+This combination of modularity, pub/sub-based scalability, and relocatable components creates a truly globally-distributed alerting platform capable of serving clients worldwide while maintaining high availability and performance.
+
 ---
 
 ## Technology Stack & Design Decisions
